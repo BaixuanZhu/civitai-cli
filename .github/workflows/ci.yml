@@ -46,6 +46,11 @@ jobs:
       # replay cached responses (cache replay would mask upstream API drift).
       CIV_NO_BOOTSTRAP: '1'
       CIV_NO_CACHE: '1'
+      # Isolated ephemeral VM: enable the integration script's bootstrap-guard
+      # section (registry PATH assertions with a self-clean fallback). The
+      # guard cases clear CIV_NO_BOOTSTRAP for their own go run / volatile-copy
+      # invocations only.
+      CIV_TEST_REGISTRY: '1'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

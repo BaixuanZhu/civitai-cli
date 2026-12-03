@@ -27,6 +27,10 @@ func main() {
 	// Silent startup maintenance: clean a .bak left by the last upgrade, and
 	// (release builds only) register the exe directory into the user PATH.
 	// Dev builds inject Bootstrap=off and CIV_NO_BOOTSTRAP disables it anywhere.
+	// The bootstrap guard also skips volatile exe locations — the system Temp
+	// dir, GOTMPDIR, GOCACHE, the default go-build cache root, and dirs
+	// persisted via the go env file — since an ephemeral path in PATH is a
+	// guaranteed dead link.
 	upgrade.CleanupStaleBak()
 	// "unbootstrap" is the uninstaller's reverse-bootstrap (it removes the exe
 	// dir from PATH), so skip the startup add for it rather than re-registering

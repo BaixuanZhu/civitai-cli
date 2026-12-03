@@ -25,6 +25,7 @@ buildable.
 | [Error Handling](./error-handling.md) | Four api error types, exitCodeFor mapping (0/1/2/3/4), vet/login/resolve overrides (resolve adds 5 = completed not-ready), %w wrapping, non-fatal degradation | Filled |
 | [Quality Guidelines](./quality-guidelines.md) | Zero deps, all-English, GoDoc, httptest offline tests, table-driven, CIV_TEST_REGISTRY CI-only gate, reproducible-build trio | Filled |
 | [Logging Guidelines](./logging-guidelines.md) | stdlib log -> stderr, [INFO]/[WARN]/[DEBUG] prefixes, app.SetVerbose, stdout-only-results discipline | Filled |
+| [Bootstrap Guard](./bootstrap-guard.md) | Volatile exe locations (Temp / GOTMPDIR / GOCACHE / default go-build root / go env persisted config) never enter the user PATH; decision order, go env file parsing contract, CIV_TEST_REGISTRY-gated integration cases G1-G3 | Filled |
 | [Database Guidelines](./database-guidelines.md) | Not applicable — no database; persistence is JSON files (config.json, hashes.json) | N/A |
 
 ---

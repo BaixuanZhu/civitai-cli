@@ -15,6 +15,15 @@
 # written are repo-local scratch dirs, removed on exit; nothing outside the
 # repo is modified.
 #
+# Gated exception: with CIV_TEST_REGISTRY=1 (isolated CI VM only — the same
+# rule as the internal/env registry tests) the bootstrap-guard section clears
+# CIV_NO_BOOTSTRAP for its own `go run` / volatile-copy invocations and
+# asserts against the real HKCU user PATH. A guard regression would append
+# the scratch build-cache path to that PATH before the assertion fires; the
+# assertion first rewrites PATH without the offending entries (self-clean,
+# preserving the REG_EXPAND_SZ raw value) and then fails. Without the gate
+# the section skips and the script keeps zero registry contact.
+#
 # Coverage notes (honest limits of a live, anonymous, file-less CI runner):
 #   - sync found/dupe and exit-code 2 (network) are covered by offline unit
 #     tests (httptest); a live runner has no registered model bytes to hash and
@@ -97,6 +106,42 @@ run_stdin() {
   printf '%s\n' "$input" | "$EXE" "$@" >"$WORK/$label.out" 2>"$WORK/$label.err" || got=$?
   printf '%s' "$got" > "$WORK/$label.exit"
   echo "[integration] ran $label (exit $got)"
+}
+
+# --- bootstrap-guard helpers (registry PATH assertions; gated section only) ---
+
+# user_path_raw prints the raw HKCU user PATH value (REG_EXPAND_SZ, variables
+# NOT expanded) for the bootstrap-guard assertions.
+user_path_raw() {
+  powershell -NoProfile -Command "(Get-Item 'HKCU:\Environment').GetValue('Path','','DoNotExpandEnvironmentNames')" | tr -d '\r'
+}
+
+# remove_path_entries_containing <needle>: self-clean fallback — drop every
+# user PATH entry containing <needle> (case-insensitive) and write the
+# filtered value back, preserving the REG_EXPAND_SZ type and the unexpanded
+# variable references (a .NET SetEnvironmentVariable write would expand them
+# and flip the value to REG_SZ). MSYS2_ARG_CONV_EXCL keeps Git Bash from
+# rewriting reg.exe's /v /t /d /f switches into Windows paths.
+remove_path_entries_containing() {
+  local needle="$1" raw filtered
+  raw="$(user_path_raw)"
+  filtered="$(printf '%s' "$raw" | tr ';' '\n' | { grep -vi -- "$needle" || true; } | paste -sd ';' -)"
+  MSYS2_ARG_CONV_EXCL='*' reg add 'HKCU\Environment' /v Path /t REG_EXPAND_SZ /d "$filtered" /f >/dev/null
+}
+
+# assert_path_absent <desc> <needle>: assert the registry user PATH does not
+# contain <needle> (case-insensitive). On a hit the polluted entries are
+# removed first (self-clean), then the script fails — a guard regression
+# degrades from "real machine polluted + failure" to "failure + clean
+# machine".
+assert_path_absent() {
+  local desc="$1" needle="$2"
+  if user_path_raw | grep -qi -- "$needle"; then
+    remove_path_entries_containing "$needle"
+    echo "  FAIL $desc (user PATH contained: $needle; offending entries removed)" >&2
+    exit 1
+  fi
+  echo "  ok   $desc"
 }
 
 # --- read surface (live anonymous) ---
@@ -267,6 +312,87 @@ printf '\nuser\n' | HOME="$INT_HOME" USERPROFILE="$(cygpath -w "$PWD/$INT_HOME")
   "$EXE" skill install >"$WORK/skill_interactive.out" 2>"$WORK/skill_interactive.err" || got=$?
 printf '%s' "$got" > "$WORK/skill_interactive.exit"
 echo "[integration] ran skill_interactive (exit $got)"
+
+# --- bootstrap guard: volatile exe locations must never reach the user PATH ---
+# Gated on CIV_TEST_REGISTRY (isolated CI VM only — the same rule as the
+# internal/env registry tests): the assertions only READ the registry, but if
+# the guard regresses, `go run` (source default Bootstrap=on) really appends
+# the build-cache path to the user PATH before the assertion fires; the
+# assertion then self-cleans and fails. The section runs before the
+# self-update below so a replaced $EXE cannot disturb it.
+if [ -n "${CIV_TEST_REGISTRY:-}" ] && command -v go >/dev/null 2>&1; then
+
+  # G1 (~jvm 27g): go run cold cache (Temp\go-build<N>) then hot cache
+  # ({LocalAppData}\go-build\<hash>-d). The empty CIV_NO_BOOTSTRAP= overrides
+  # the global export for these two invocations only (a whitespace-only value
+  # counts as unset). LOCALAPPDATA is redirected into scratch, so the go
+  # toolchain's default cache root — and the root the civ child reconstructs —
+  # both stay inside scratch; zero third-party deps means no module downloads.
+  echo "### G1. go run cold/hot cache must not write the user PATH ###"
+  CIV_NO_BOOTSTRAP= go run . version >/dev/null 2>&1
+  CIV_NO_BOOTSTRAP= go run . version >/dev/null 2>&1
+  assert_path_absent "user PATH has no build-cache entry" "go-build"
+
+  # G2 (~jvm 27h): a GOENV-pointed go env file persisting GOCACHE into
+  # scratch — the `go env -w` scenario, where the value never appears in the
+  # environment and the guard must parse the file itself.
+  echo "### G2. go env persisted GOCACHE must not write the user PATH ###"
+  GUARD_GOENV="$WORK/guard-goenv"
+  mkdir -p "$GUARD_GOENV/cache"
+  printf 'GOCACHE=%s\n' "$(cygpath -w "$PWD/$GUARD_GOENV/cache")" > "$GUARD_GOENV/goenv"
+  GOENV="$(cygpath -w "$PWD/$GUARD_GOENV/goenv")" CIV_NO_BOOTSTRAP= go run . version >/dev/null 2>&1
+  GOENV="$(cygpath -w "$PWD/$GUARD_GOENV/goenv")" CIV_NO_BOOTSTRAP= go run . version >/dev/null 2>&1
+  assert_path_absent "user PATH has no persisted-cache entry" "guard-goenv"
+  rm -rf "$GUARD_GOENV"
+
+  # G3 (replaces jvm 27i/27j — this project has no doctor/init entry): run a
+  # volatile COPY of the exe through both cache-root branches, asserting
+  # exit 0 plus a clean PATH. A regressed guard would register the scratch
+  # copy's directory and the assertions catch it. (The copy also passes
+  # upgrade.CleanupStaleBak — no .bak, harmless.)
+  # The copy must come from a Bootstrap=on build: $EXE is a dev build
+  # (ldflags Bootstrap=off), which would block the write at the ldflags
+  # layer and never exercise the volatile-position branch. A plain
+  # `go build` keeps the source default on; the built exe itself stays in
+  # scratch and is never run in place — only its volatile copies run.
+  GUARD_ON_EXE="$WORK/guard-bin/civ-on.exe"
+  mkdir -p "$WORK/guard-bin"
+  go build -o "$GUARD_ON_EXE" .
+  GUARD_HEX="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  # G3a: GOCACHE env branch — exe under <guard-cache>\aa\<hash>-d with
+  # GOCACHE pointing at the fake cache root.
+  echo "### G3a. volatile copy (GOCACHE env branch) must not write the user PATH ###"
+  GUARD_CACHE="$WORK/guard-cache"
+  GUARD_EXE_DIR="$GUARD_CACHE/aa/$GUARD_HEX-d"
+  mkdir -p "$GUARD_EXE_DIR"
+  cp "$GUARD_ON_EXE" "$GUARD_EXE_DIR/civ.exe"
+  got=0
+  CIV_NO_BOOTSTRAP= GOCACHE="$(cygpath -w "$PWD/$GUARD_CACHE")" \
+    "$GUARD_EXE_DIR/civ.exe" version >"$WORK/g3a.out" 2>"$WORK/g3a.err" || got=$?
+  if [ "$got" -ne 0 ]; then
+    echo "  FAIL G3a volatile copy exited $got" >&2
+    exit 1
+  fi
+  echo "  ok   G3a volatile copy (GOCACHE env branch): exit 0"
+  assert_path_absent "user PATH has no guard-cache entry" "guard-cache"
+  # G3b: default-root branch — exe under the redirected LOCALAPPDATA's
+  # go-build root with no GOCACHE, so the guard must reconstruct the default
+  # build cache root itself.
+  echo "### G3b. volatile copy (default build-root branch) must not write the user PATH ###"
+  GUARD_DEF_DIR="$ISO/localappdata/go-build/aa/$GUARD_HEX-d"
+  mkdir -p "$GUARD_DEF_DIR"
+  cp "$GUARD_ON_EXE" "$GUARD_DEF_DIR/civ.exe"
+  got=0
+  CIV_NO_BOOTSTRAP= "$GUARD_DEF_DIR/civ.exe" version >"$WORK/g3b.out" 2>"$WORK/g3b.err" || got=$?
+  if [ "$got" -ne 0 ]; then
+    echo "  FAIL G3b volatile copy exited $got" >&2
+    exit 1
+  fi
+  echo "  ok   G3b volatile copy (default build-root branch): exit 0"
+  assert_path_absent "user PATH has no default build-root entry" "go-build"
+else
+  echo "[integration] bootstrap-guard section skipped (set CIV_TEST_REGISTRY=1 on an isolated VM to enable)"
+fi
 
 # --- self-update: graceful handling, run LAST (may replace the test exe) ---
 # --proxy to a refused port must fail fast (exit 1) before the release check

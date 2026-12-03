@@ -9,6 +9,20 @@ Release notes are extracted from the `## [x.y.z]` section matching the tag (see
 when tagging. The `## [x.y.z]` heading format is a machine contract for that
 awk extraction — do not change it casually.
 
+## [Unreleased]
+
+### Fixed
+
+- The startup bootstrap guard now covers every volatile Go build location,
+  not just the system Temp dir. A hot-cache `go run` executes the binary
+  straight from the build cache (`%LocalAppData%\go-build\<hash>-d\`), which
+  the Temp-only check missed, so the exe's ephemeral directory could be
+  registered into the user PATH as a dead link. The guard now evaluates the
+  full volatile root set — system Temp, `GOTMPDIR`, `GOCACHE`, and the
+  default `{UserCacheDir}\go-build` root — resolving `GOCACHE`/`GOTMPDIR`
+  with the Go toolchain's own precedence (environment variable > go env file
+  > default), including `go env -w`-persisted values from `%AppData%\go\env`.
+
 ## [0.6.0] - 2026-11-27
 
 ### Added
