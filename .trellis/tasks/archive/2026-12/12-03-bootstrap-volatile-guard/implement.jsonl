@@ -1,0 +1,4 @@
+{"file": ".trellis/tasks/12-03-bootstrap-volatile-guard/research/go-run-volatile-exec.md", "reason": "Go 1.27 go run 冷/热缓存执行位置实测结论与 civ 侧审计事实，守卫契约的事实基础"}
+{"file": ".trellis/spec/backend/design-principles.md", "reason": "零依赖/纯函数表测等既有设计约束，守卫核心平移需遵守"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "自举失败 [WARN] 降级不致命的既有错误处理约定"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "测试与注释质量门槛"}

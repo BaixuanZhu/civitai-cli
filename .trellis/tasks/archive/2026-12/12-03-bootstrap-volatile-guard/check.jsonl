@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/backend/bootstrap-guard.md", "reason": "本任务新建的守卫契约文档，check 阶段对照实现逐条验证签名/错误矩阵/测试要求"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "质量门核对基准"}
+{"file": ".trellis/tasks/12-03-bootstrap-volatile-guard/research/go-run-volatile-exec.md", "reason": "核对集成守卫节是否覆盖调研确认的冷/热/持久化三层易失来源"}
