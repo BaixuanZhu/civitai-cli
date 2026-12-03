@@ -9,7 +9,7 @@ Release notes are extracted from the `## [x.y.z]` section matching the tag (see
 when tagging. The `## [x.y.z]` heading format is a machine contract for that
 awk extraction — do not change it casually.
 
-## [Unreleased]
+## [0.6.1] - 2026-12-03
 
 ### Fixed
 
