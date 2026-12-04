@@ -160,7 +160,10 @@ rm -f "$prefix/civ"
 if command -v install >/dev/null 2>&1; then
     install -m 0755 "$tmp/extract/civ" "$prefix/civ" || fail "install failed: $prefix/civ"
 else
-    cp "$tmp/extract/civ" "$prefix/civ" && chmod 0755 "$prefix/civ" || fail "install failed: $prefix/civ"
+    # Two separate guards, not cp && chmod || fail: shellcheck SC2015 — an
+    # &&/|| chain is not if-then-else and misreads as one.
+    cp "$tmp/extract/civ" "$prefix/civ" || fail "install failed: $prefix/civ"
+    chmod 0755 "$prefix/civ" || fail "install failed: $prefix/civ"
 fi
 info "Installed: $prefix/civ"
 
