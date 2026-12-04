@@ -108,12 +108,15 @@ jobs:
           cache: true
       - name: go test
         run: go test ./...
-      # Hermetic install.sh harness (packaging layer): fake civ fixtures via
+      # shellcheck is a static lint of one file -- running it on a single leg
+      # is full coverage (the ubuntu image preinstalls it; the macOS image
+      # does not). The hermetic harness below exercises per-OS runtime
+      # behavior, so THAT one runs on both legs: fake civ fixtures via
       # scripts/zipfile served through CIV_INSTALLER_MIRROR -- no network, no
       # real HOME, no business-code build. Wired here by the parent so the
-      # script has an explicit CI owner in both unix legs. shellcheck is
-      # preinstalled on both runner images and lints install.sh on every PR.
-      - name: install.sh shellcheck + hermetic harness
-        run: |
-          shellcheck install.sh
-          sh scripts/test-install-sh.sh
+      # script has an explicit CI owner.
+      - name: install.sh shellcheck
+        if: matrix.os == 'ubuntu-latest'
+        run: shellcheck install.sh
+      - name: install.sh hermetic harness
+        run: sh scripts/test-install-sh.sh
