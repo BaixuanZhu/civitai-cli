@@ -65,7 +65,10 @@ type githubRelease struct {
 	TagName string `json:"tag_name"`
 	Name    string `json:"name"`
 	HTMLURL string `json:"html_url"`
-	Assets  []struct {
+	// PublishedAt is only consulted on the prerelease list path, where the
+	// newest entry is selected client-side (see fetchLatestRelease).
+	PublishedAt time.Time `json:"published_at"`
+	Assets      []struct {
 		Name               string `json:"name"`
 		BrowserDownloadURL string `json:"browser_download_url"`
 		Size               int64  `json:"size"`
@@ -300,8 +303,10 @@ func Run(args []string) {
 // so stable users never see an rc.
 //
 // Opt-in path (CIV_UPGRADE_PRERELEASE non-empty): GET
-// /repos/{repo}/releases?per_page=1, the newest-first list endpoint, which
-// DOES include prereleases (unauthenticated requests never see drafts). WHY
+// /repos/{repo}/releases?per_page=10, the list endpoint, which DOES include
+// prereleases (unauthenticated requests never see drafts); the newest entry
+// by published_at is selected client-side because the list order is not
+// reliably newest-first (observed 2026-12-04). WHY
 // this exists: rc rehearsals publish as GitHub prereleases precisely so
 // /releases/latest — and therefore every stable user's default discovery —
 // keeps naming the last stable; this opt-in lets the release workflow's
@@ -334,8 +339,6 @@ func fetchLatestRelease() (*githubRelease, error) {
 
 	body, _ := io.ReadAll(resp.Body)
 	if prereleases {
-		// The list endpoint answers newest-first; the first entry is the
-		// release to upgrade to.
 		var releases []githubRelease
 		if err := json.Unmarshal(body, &releases); err != nil {
 			return nil, fmt.Errorf("failed to parse the GitHub response: %w", err)
@@ -343,7 +346,19 @@ func fetchLatestRelease() (*githubRelease, error) {
 		if len(releases) == 0 {
 			return nil, fmt.Errorf("the repository has no published releases")
 		}
-		return &releases[0], nil
+		// The list endpoint's order is NOT reliably newest-first — observed
+		// 2026-12-04: v0.7.0 (published 08:35) preceded the newer v0.0.1-rc.1
+		// (published 10:55), which made a per_page=1 first-entry pick resolve
+		// the rc rehearsal to the older stable. Select the newest by
+		// published_at client-side instead. Version comparison would be wrong
+		// here: an rc tag deliberately versions BELOW the last stable.
+		newest := &releases[0]
+		for i := range releases[1:] {
+			if releases[i+1].PublishedAt.After(newest.PublishedAt) {
+				newest = &releases[i+1]
+			}
+		}
+		return newest, nil
 	}
 
 	var rel githubRelease
@@ -362,11 +377,12 @@ func prereleaseChannelEnabled() bool {
 
 // releaseDiscoveryURL builds the GitHub API URL for release discovery:
 // the single-object /releases/latest endpoint by default, or the
-// newest-first /releases?per_page=1 list endpoint when prereleases are
+// /releases list endpoint (a page of 10, newest selected client-side by
+// published_at — the list order is not trustworthy) when prereleases are
 // included. Pure function, for table-driven tests.
 func releaseDiscoveryURL(base, repo string, includePrereleases bool) string {
 	if includePrereleases {
-		return fmt.Sprintf("%s/repos/%s/releases?per_page=1", base, repo)
+		return fmt.Sprintf("%s/repos/%s/releases?per_page=10", base, repo)
 	}
 	return fmt.Sprintf("%s/repos/%s/releases/latest", base, repo)
 }

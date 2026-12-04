@@ -31,7 +31,8 @@ awk extraction — do not change it casually.
   the latest tag).
 - `CIV_UPGRADE_PRERELEASE`: opt-in rc channel for `civ upgrade`. When
   non-empty, release discovery lists GitHub releases including prereleases
-  (newest first) instead of only the latest stable, so rc builds become
+  and picks the newest by publish time (the list order is not reliable)
+  instead of only the latest stable, so rc builds become
   visible to the release pipeline's install/upgrade smoke and to users who
   explicitly opt in. Default behavior is unchanged — stable users never see
   prereleases.

@@ -307,8 +307,8 @@ func isolateAPIBaseURL(t *testing.T, base string) {
 
 // TestReleaseDiscoveryURL pins the URL construction for both discovery
 // modes: the single-object /releases/latest endpoint by default, the
-// newest-first /releases?per_page=1 list endpoint when prereleases are
-// included.
+// /releases list endpoint (a page of 10; the newest entry is selected
+// client-side) when prereleases are included.
 func TestReleaseDiscoveryURL(t *testing.T) {
 	tests := []struct {
 		name               string
@@ -316,7 +316,7 @@ func TestReleaseDiscoveryURL(t *testing.T) {
 		want               string
 	}{
 		{"default latest", false, "https://api.github.com/repos/o/r/releases/latest"},
-		{"prerelease list", true, "https://api.github.com/repos/o/r/releases?per_page=1"},
+		{"prerelease list", true, "https://api.github.com/repos/o/r/releases?per_page=10"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -370,8 +370,11 @@ func TestFetchLatestRelease_DefaultPath(t *testing.T) {
 }
 
 // TestFetchLatestRelease_PrereleaseOptIn (CIV_UPGRADE_PRERELEASE non-empty):
-// discovery switches to the newest-first list endpoint with per_page=1 and
-// picks the FIRST entry even when the list holds more.
+// discovery switches to the list endpoint and selects the newest entry by
+// published_at CLIENT-SIDE — the list order is not trustworthy (observed
+// 2026-12-04: GitHub returned v0.7.0 ahead of the newer v0.0.1-rc.1, and a
+// first-entry pick resolved the rc rehearsal to the older stable). The
+// fixture reproduces that exact ordering: older release first, newer second.
 func TestFetchLatestRelease_PrereleaseOptIn(t *testing.T) {
 	t.Setenv("CIV_UPGRADE_PRERELEASE", "1")
 	isolateDownloadClient(t)
@@ -386,7 +389,10 @@ func TestFetchLatestRelease_PrereleaseOptIn(t *testing.T) {
 			return
 		}
 		gotQuery = r.URL.RawQuery
-		w.Write([]byte(`[{"tag_name":"v0.0.1-rc.1"},{"tag_name":"v0.7.0"}]`))
+		w.Write([]byte(`[` +
+			`{"tag_name":"v0.7.0","published_at":"2026-12-04T08:35:47Z"},` +
+			`{"tag_name":"v0.0.1-rc.1","published_at":"2026-12-04T10:55:24Z"}` +
+			`]`))
 	}))
 	defer srv.Close()
 	isolateAPIBaseURL(t, srv.URL)
@@ -396,13 +402,13 @@ func TestFetchLatestRelease_PrereleaseOptIn(t *testing.T) {
 		t.Fatalf("fetchLatestRelease: %v", err)
 	}
 	if rel.TagName != "v0.0.1-rc.1" {
-		t.Errorf("TagName = %q, want the FIRST list entry %q", rel.TagName, "v0.0.1-rc.1")
+		t.Errorf("TagName = %q, want the newest-by-published_at entry %q", rel.TagName, "v0.0.1-rc.1")
 	}
 	if len(paths) != 1 || paths[0] != listPath {
 		t.Errorf("requested paths = %v, want exactly [%s]", paths, listPath)
 	}
-	if gotQuery != "per_page=1" {
-		t.Errorf("query = %q, want per_page=1", gotQuery)
+	if gotQuery != "per_page=10" {
+		t.Errorf("query = %q, want per_page=10", gotQuery)
 	}
 }
 
