@@ -119,6 +119,39 @@ civ search anima --limit 5 --json | python -c "import json,sys; print(len(json.l
   zip, SHA-256 checksums, keyless build-provenance attestation, and a CI
   cross-rebuild verification job.
 
+### Token benchmark: indented JSON vs `--json=compact` vs TOON
+
+Measured 2026-12-04 on live captured responses, `o200k_base` tokens counted
+with two independent BPE implementations (js-tiktoken 1.0.21 and
+gpt-tokenizer 4.1.2) that agreed on every sample. TOON 4.4.0 used the
+official encoder defaults; every encoded sample decoded back to the
+identical value.
+
+| Sample | indented `--json` | `--json=compact` | TOON 4.4 | compact vs indented | TOON vs indented | TOON vs compact |
+|---|---:|---:|---:|---:|---:|---:|
+| search (20 items) | 13,161 | 8,686 | 7,462 | 34.0% | 43.3% | 14.1% |
+| search (50 items) | 24,292 | 16,014 | 15,356 | 34.1% | 36.8% | 4.1% |
+| search (100 items) | 42,414 | 27,957 | 28,396 | 34.1% | 33.1% | -1.6% |
+| search anime LoRA (100 items) | 51,758 | 33,773 | 31,418 | 34.7% | 39.3% | 7.0% |
+| search checkpoint (50 items) | 31,272 | 20,566 | 17,773 | 34.2% | 43.2% | 13.6% |
+| search `--view full` (20 items) | 114,979 | 114,979 | 102,150 | 0.0% | 11.2% | 11.2% |
+| compare models (3 subjects) | 4,224 | 2,342 | 2,333 | 44.6% | 44.8% | 0.4% |
+| show model | 368 | 242 | 265 | 34.2% | 28.0% | -9.5% |
+| show version | 705 | 514 | 511 | 27.1% | 27.5% | 0.6% |
+| tags (100 names) | 562 | 361 | 361 | 35.8% | 35.8% | 0.0% |
+
+How to read this: TOON's table encoding only pays off on flat, uniform row
+sets; on nested or detail-heavy payloads it matches or loses to compact JSON
+(`show model`: -9.5%). Aggregated over the five list-heavy searches,
+`--json=compact` saves 34.32% and TOON 38.36% — a 6.16% marginal gain for
+TOON over compact (3.40% on `cl100k_base`). TOON's own benchmark notes that
+mixed-structure data can cost more than compact JSON, and its spec (4.4) is
+still a Working Draft, so that margin does not justify a second output
+contract: civ ships `--json=compact` only. `--view full` passes the upstream
+body through already compact, which is why whitespace compaction saves 0.0%
+there. All numbers are sample evidence, not a promise — savings vary by
+payload.
+
 ---
 
 ## Install
