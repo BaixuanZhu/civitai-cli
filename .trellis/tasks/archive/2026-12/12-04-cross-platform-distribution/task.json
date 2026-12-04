@@ -1,0 +1,29 @@
+{
+  "id": "cross-platform-distribution",
+  "name": "cross-platform-distribution",
+  "title": "Cross-platform distribution: macOS/Linux builds, independent packaging layer, release matrix",
+  "description": "Extend civ distribution to macOS and Linux: portability gates, independent packaging layer (install.sh + archives), release/CI matrix; packaging must stay decoupled from business code",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "zz",
+  "assignee": "zz",
+  "createdAt": "2026-12-04",
+  "completedAt": "2026-12-04",
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-04-unix-portability-ci-guard",
+    "12-04-unix-packaging-release"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

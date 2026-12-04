@@ -1,0 +1,3 @@
+{"file": ".trellis/tasks/12-04-cross-platform-distribution/prd.md", "reason": "Parent AC3/AC4/AC5/AC7/AC8 mapping this child feeds; D-1..D-5 decisions to verify against"}
+{"file": ".trellis/tasks/12-04-cross-platform-distribution/design.md", "reason": "The decoupling contract and release.yml target structure to check the implementation against"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Reproducibility and integrity claims the release pipeline must keep true"}

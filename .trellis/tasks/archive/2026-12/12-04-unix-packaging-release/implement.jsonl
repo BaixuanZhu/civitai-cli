@@ -1,0 +1,4 @@
+{"file": ".trellis/tasks/12-04-cross-platform-distribution/design.md", "reason": "Layering contract, Makefile/install.sh/release.yml designs this child implements"}
+{"file": ".trellis/tasks/12-04-cross-platform-distribution/research/portability-probe.md", "reason": "Makefile hardcode anchors (:23, :100) and zipfile/upgrade contract evidence"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Reproducible-build trio and zero-dependency bar the packaging must preserve"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "Where packaging artifacts live (scripts/, installer/, workflows) per project layout"}

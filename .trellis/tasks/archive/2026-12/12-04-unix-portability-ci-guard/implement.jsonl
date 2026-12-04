@@ -1,0 +1,6 @@
+{"file": ".trellis/tasks/12-04-cross-platform-distribution/research/portability-probe.md", "reason": "Probe-verified blocker list, fix sketch, and five-target result matrix; do not re-probe"}
+{"file": ".trellis/tasks/12-04-cross-platform-distribution/design.md", "reason": "Layering contract and business-side portability design this child implements"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "Layering, leaf rules, and the _windows/_other file-pair conventions to follow"}
+{"file": ".trellis/spec/backend/design-principles.md", "reason": "P2 one-way dependencies and seam rules; bootstrap guard section context"}
+{"file": ".trellis/spec/backend/bootstrap-guard.md", "reason": "Volatile-dir guard contract being gated to Windows-only; must stay truthful"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Zero-dep, offline-test, and comment conventions for new files and CI changes"}

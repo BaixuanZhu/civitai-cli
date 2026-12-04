@@ -1,0 +1,4 @@
+{"file": ".trellis/tasks/12-04-cross-platform-distribution/research/portability-probe.md", "reason": "Acceptance baseline: the probe matrix the child must reproduce in CI"}
+{"file": ".trellis/tasks/12-04-cross-platform-distribution/prd.md", "reason": "Parent AC1/AC2/AC6/AC7 mapping this child feeds"}
+{"file": ".trellis/spec/backend/bootstrap-guard.md", "reason": "Verify the guard remains Windows-truthful and spec-consistent after the GOOS gate"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Comment, test, and zero-dependency bar for the new files and CI jobs"}
