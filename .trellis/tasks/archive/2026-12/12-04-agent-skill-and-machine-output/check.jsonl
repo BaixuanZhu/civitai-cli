@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Final zero-dependency, GoDoc, offline-test and reproducible-build checks."}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"Verify compact output and removed commands preserve stdout/stderr discipline."}
+{"file":".trellis/tasks/12-04-agent-skill-and-machine-output/research/summary.md","reason":"Cross-check final claims against measured token data and actual npm smoke results."}

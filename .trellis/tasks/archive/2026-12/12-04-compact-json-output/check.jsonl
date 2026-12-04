@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Check zero dependencies, table-driven negative/edge tests, GoDoc and build quality."}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"Verify stdout/stderr and machine-output discipline in both JSON modes."}
+{"file":".trellis/tasks/12-04-compact-json-output/research/json-output.md","reason":"Ensure every inventoried writer branch is covered and token claims match the measurements."}

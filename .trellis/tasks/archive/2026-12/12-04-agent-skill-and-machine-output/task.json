@@ -1,0 +1,29 @@
+{
+  "id": "agent-skill-and-machine-output",
+  "name": "agent-skill-and-machine-output",
+  "title": "Decouple agent skill distribution and optimize machine output",
+  "description": "Move the agent skill to a standard external npx skills distribution and add an opt-in whitespace-compacted JSON output while preserving existing JSON contracts.",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "zz",
+  "assignee": "zz",
+  "createdAt": "2026-12-04",
+  "completedAt": "2026-12-04",
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-04-external-civitai-cli-skill",
+    "12-04-compact-json-output"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
