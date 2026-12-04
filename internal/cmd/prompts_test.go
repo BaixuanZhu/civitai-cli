@@ -17,7 +17,7 @@ func TestRenderPrompts_TextFixture(t *testing.T) {
 		t.Fatalf("parse fixture: %v", err)
 	}
 	var buf bytes.Buffer
-	if err := renderPrompts(&buf, v.Images, false); err != nil {
+	if err := renderPrompts(&buf, v.Images, false, false); err != nil {
 		t.Fatalf("renderPrompts: %v", err)
 	}
 	out := buf.String()
@@ -59,7 +59,7 @@ func TestRenderPrompts_NullMetaSkippedAndMultiline(t *testing.T) {
 		{URL: "u3", Meta: &api.ImageMeta{Prompt: "only prompt"}},
 	}
 	var buf bytes.Buffer
-	if err := renderPrompts(&buf, images, false); err != nil {
+	if err := renderPrompts(&buf, images, false, false); err != nil {
 		t.Fatalf("renderPrompts: %v", err)
 	}
 	out := buf.String()
@@ -100,7 +100,7 @@ func TestRenderPrompts_JSON(t *testing.T) {
 		{URL: "u2", Meta: nil},
 	}
 	var buf bytes.Buffer
-	if err := renderPrompts(&buf, images, true); err != nil {
+	if err := renderPrompts(&buf, images, true, false); err != nil {
 		t.Fatalf("renderPrompts json: %v", err)
 	}
 	var r promptsReport
@@ -125,7 +125,7 @@ func TestRenderPrompts_JSON(t *testing.T) {
 
 func TestRenderPrompts_EmptyImages(t *testing.T) {
 	var buf bytes.Buffer
-	if err := renderPrompts(&buf, nil, true); err != nil {
+	if err := renderPrompts(&buf, nil, true, false); err != nil {
 		t.Fatalf("renderPrompts: %v", err)
 	}
 	var r promptsReport
@@ -234,7 +234,7 @@ func TestVet_PromptsJSON(t *testing.T) {
 		t.Fatalf("parse fixture: %v", err)
 	}
 	var want bytes.Buffer
-	if err := renderPrompts(&want, v.Images, true); err != nil {
+	if err := renderPrompts(&want, v.Images, true, false); err != nil {
 		t.Fatalf("renderPrompts: %v", err)
 	}
 	if !bytes.Equal(want.Bytes(), env.buf.Bytes()) {

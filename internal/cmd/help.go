@@ -11,6 +11,7 @@ import (
 // command page) so adding a global flag cannot drift the pages apart.
 const globalHelpBlock = `Global flags (accepted after the command name):
   --json           Machine-readable output (human decoration off)
+  --json=compact   Same JSON without formatting whitespace (saves tokens)
   --token <key>    API token; overrides CIVITAI_API_KEY and the saved config
   --proxy <url>    Outbound proxy for this invocation; overrides the saved proxy and env
   --timeout <dur>  Per-request HTTP timeout (default 30s)
@@ -34,7 +35,6 @@ var helpPages = map[string]string{
 	"login":      loginHelp,
 	"logout":     logoutHelp,
 	"proxy":      proxyHelp,
-	"skill":      skillHelp,
 	"completion": completionHelp,
 }
 

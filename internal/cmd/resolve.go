@@ -110,7 +110,7 @@ func runResolve(ctx context.Context, g *globals, pos []string) error {
 	}
 
 	if g.JSON {
-		if err := report.WriteIndent(g.stdout(), rep); err != nil {
+		if err := report.WriteJSON(g.stdout(), rep, g.JSONCompact); err != nil {
 			return err
 		}
 	} else if err := renderResolveReport(g.stdout(), rep); err != nil {

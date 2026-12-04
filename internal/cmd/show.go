@@ -107,24 +107,24 @@ func runShow(ctx context.Context, g *globals, pos []string, o *showOptions) erro
 			// full version JSON (which already embeds images[].meta) remains
 			// available without --prompts.
 			if o.prompts {
-				return renderPrompts(g.stdout(), v.Images, true)
+				return renderPrompts(g.stdout(), v.Images, true, g.JSONCompact)
 			}
 			if view == "full" {
 				// Legacy escape path: the decoded version object exactly as
 				// the pre-compact default rendered it.
-				return report.WriteIndent(g.stdout(), v)
+				return report.WriteJSON(g.stdout(), v, g.JSONCompact)
 			}
 			env, err := api.ParseCompactVersion(raw)
 			if err != nil {
 				return err
 			}
-			return report.WriteIndent(g.stdout(), env)
+			return report.WriteJSON(g.stdout(), env, g.JSONCompact)
 		}
 		if err := renderVersionDetail(g.stdout(), id, v); err != nil {
 			return err
 		}
 		if o.prompts {
-			return renderPrompts(g.stdout(), v.Images, false)
+			return renderPrompts(g.stdout(), v.Images, false, g.JSONCompact)
 		}
 		return nil
 	}
@@ -141,13 +141,13 @@ func runShow(ctx context.Context, g *globals, pos []string, o *showOptions) erro
 		if view == "full" {
 			// Legacy escape path: the decoded model object exactly as the
 			// pre-compact default rendered it.
-			return report.WriteIndent(g.stdout(), m)
+			return report.WriteJSON(g.stdout(), m, g.JSONCompact)
 		}
 		env, err := api.ParseCompactModel(raw)
 		if err != nil {
 			return err
 		}
-		return report.WriteIndent(g.stdout(), env)
+		return report.WriteJSON(g.stdout(), env, g.JSONCompact)
 	}
 	return renderModel(g.stdout(), m)
 }

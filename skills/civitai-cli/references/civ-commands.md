@@ -5,6 +5,13 @@ commands are anonymous by default and accept the global flags `--json`,
 `--token <key>`, `--timeout <dur>`, and `--verbose` **after** the command name.
 `civ` reads registry data only; it never downloads models/images or generates images.
 
+When an agent parses the output, prefer `--json=compact` (equals form only —
+`--json compact` with a space is a usage error): identical values with the
+formatting whitespace removed, so fewer tokens. It is independent of
+`--view compact|full` on search/show, which selects field detail, not
+whitespace. The `--json` examples below stay valid; add `=compact` to any of
+them for the token-lean form.
+
 ## search — find models
 
 ```bash

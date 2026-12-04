@@ -16,7 +16,7 @@ var wantUsageGroups = []struct {
 	{"Discover", []string{"search", "show", "compare", "tags"}},
 	{"Recipes", []string{"recipe"}},
 	{"Local models", []string{"vet", "sync", "resolve"}},
-	{"Utilities", []string{"login", "logout", "proxy", "skill", "upgrade", "completion", "version", "help"}},
+	{"Utilities", []string{"login", "logout", "proxy", "upgrade", "completion", "version", "help"}},
 }
 
 // usageCommandList isolates the Commands block from the rendered overview so

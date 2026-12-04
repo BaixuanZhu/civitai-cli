@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,19 +25,74 @@ import (
 // flags are accepted only AFTER the command name (civ search foo --json);
 // main's dispatch rejects the pre-command position (design D1).
 type globals struct {
-	JSON    bool
-	Token   string
-	Proxy   string
-	Timeout time.Duration
-	Verbose bool
+	JSON        bool
+	JSONCompact bool // --json=compact: same JSON value, no formatting whitespace
+	Token       string
+	Proxy       string
+	Timeout     time.Duration
+	Verbose     bool
 
 	out io.Writer // test injection point; nil means os.Stdout
 }
 
-// registerGlobalFlags binds the global flags to fs. --verbose has no
-// short alias because show's -v carries version semantics (design D6).
+// jsonFlag is the custom flag.Value behind the global --json flag. It
+// keeps bare --json and every strconv.ParseBool spelling working exactly
+// as the former BoolVar did, and adds the single non-boolean value
+// "compact" (--json=compact: same JSON value without formatting
+// whitespace). IsBoolFlag reports true so the flag package treats a bare
+// --json as Set("true") and permuteArgs keeps treating it as a switch;
+// the compact form therefore requires the equals sign, and a following
+// bare "compact" token stays positional as it was before this flag
+// existed. Repeated occurrences are last-write-wins: any boolean input
+// resets JSONCompact, so "--json=compact --json" ends indented.
+type jsonFlag struct {
+	g *globals
+}
+
+// String renders the current boolean state (flag.Value interface); the
+// runner suppresses default-value display in favor of the curated help.
+func (f jsonFlag) String() string {
+	if f.g == nil {
+		return "false"
+	}
+	return strconv.FormatBool(f.g.JSON)
+}
+
+// IsBoolFlag marks --json as a boolean switch so bare "--json" parses
+// without consuming the next argument (flag package and permuteArgs).
+func (f jsonFlag) IsBoolFlag() bool { return true }
+
+// Set parses one --json occurrence: first as a boolean (every legacy
+// strconv.ParseBool spelling keeps its meaning and resets compact mode),
+// then the exact string "compact". Anything else — empty, "COMPACT",
+// "yaml" — is a parse error, so invalid values fail inside FlagSet.Parse
+// before any run work, network access, or filesystem I/O.
+func (f jsonFlag) Set(s string) error {
+	if b, err := strconv.ParseBool(s); err == nil {
+		f.g.JSON = b
+		f.g.JSONCompact = false
+		return nil
+	}
+	if s == "compact" {
+		f.g.JSON = true
+		f.g.JSONCompact = true
+		return nil
+	}
+	return fmt.Errorf("invalid value %q for --json (want a boolean or \"compact\")", s)
+}
+
+// registerGlobalFlags binds the global flags to fs. --json goes through
+// the custom jsonFlag so --json=compact can select whitespace compaction
+// without changing bare-boolean behavior; --verbose has no short alias
+// because show's -v carries version semantics (design D6). The JSON fields
+// are reset before binding: BoolVar assigned the default at registration
+// and fs.Var does not, so without the reset a globals struct reused across
+// parses (the command test helpers do exactly this) would leak a previous
+// parse's --json state into the next command.
 func registerGlobalFlags(fs *flag.FlagSet, g *globals) {
-	fs.BoolVar(&g.JSON, "json", false, "machine-readable output (human decoration off)")
+	g.JSON = false
+	g.JSONCompact = false
+	fs.Var(jsonFlag{g: g}, "json", "machine-readable output (human decoration off); --json=compact drops formatting whitespace")
 	fs.StringVar(&g.Token, "token", "", "API token; overrides CIVITAI_API_KEY (anonymous by default)")
 	fs.StringVar(&g.Proxy, "proxy", "", "proxy URL for this invocation; overrides the saved proxy and HTTP(S)_PROXY")
 	fs.DurationVar(&g.Timeout, "timeout", 30*time.Second, "per-request HTTP timeout")

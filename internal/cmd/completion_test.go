@@ -66,7 +66,6 @@ var completionRegisterFuncs = map[string]func(*flag.FlagSet){
 	"tags":    func(fs *flag.FlagSet) { var o tagsOptions; o.register(fs) },
 	"login":   func(fs *flag.FlagSet) { var o loginOptions; o.register(fs) },
 	"proxy":   func(fs *flag.FlagSet) { var o proxyOptions; o.register(fs) },
-	"skill":   func(fs *flag.FlagSet) { var o skillOptions; o.register(fs) },
 }
 
 // completionSpecFlags returns the spec's flag set for name, failing the
@@ -180,6 +179,35 @@ func TestCompletionSpec_CoversRegisteredFlags(t *testing.T) {
 			t.Errorf("drift: completionGlobalFlags lists --%s but registerGlobalFlags does not define it", name)
 		}
 	}
+}
+
+// TestCompletionScripts_JSONCompactLiteral is the dedicated four-script
+// guard for the one global-flag value form the name-level drift guards
+// cannot see: the whitespace-compacting JSON mode is accepted only as the
+// literal --json=compact (equals form, never a space-separated value), so
+// every script must offer that literal and completionGlobalFlags must
+// associate compact with json for documentation purposes.
+func TestCompletionScripts_JSONCompactLiteral(t *testing.T) {
+	scripts := map[string]string{
+		"bash":       bashCompletionScript,
+		"zsh":        zshCompletionScript,
+		"fish":       fishCompletionScript,
+		"powershell": powershellCompletionScript,
+	}
+	for shell, script := range scripts {
+		if !strings.Contains(script, "--json=compact") {
+			t.Errorf("%s: script must offer the literal --json=compact candidate", shell)
+		}
+	}
+	for _, f := range completionGlobalFlags {
+		if f.name == "json" {
+			if len(f.values) != 1 || f.values[0] != "compact" {
+				t.Errorf("completionGlobalFlags json values = %v, want [compact]", f.values)
+			}
+			return
+		}
+	}
+	t.Errorf("completionGlobalFlags has no json entry")
 }
 
 // TestCompletionSpec_CoversDispatch pins the spec's command list to main's

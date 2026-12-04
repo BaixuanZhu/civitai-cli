@@ -9,6 +9,36 @@ Release notes are extracted from the `## [x.y.z]` section matching the tag (see
 when tagging. The `## [x.y.z]` heading format is a machine contract for that
 awk extraction — do not change it casually.
 
+## [0.7.0] - Unreleased
+
+### Added
+
+- `--json=compact`: a whitespace-compacted form of every existing `--json`
+  output. Values, fields, key order, number spellings, string escapes, and
+  array order are identical to the default output — only formatting
+  whitespace outside strings is removed, and exactly one trailing newline is
+  kept. Bare `--json` and every previously accepted boolean spelling keep the
+  current indented output byte-for-byte; `--view compact|full` still selects
+  field detail independently. The full-search raw passthrough compacts with
+  `json.Compact`, preserving upstream bytes. In captured samples (2026-12-04,
+  five compact-view searches, o200k_base tokenizer) this saved 34.32% of
+  input tokens; savings vary by payload. Shell completions offer the literal
+  `--json=compact`, and help/README document the equals-only form
+  (`--json compact` with a space is not accepted).
+
+### Removed
+
+- **Breaking:** `civ skill install|update|remove` and the embedded skill
+  assets. The agent skill moved to the standard, independently distributed
+  `skills/civitai-cli/` package (renamed from `civ-prompt`) and is installed
+  with the external skills CLI, e.g. `npx skills@1.10.1 add
+  BaixuanZhu/civitai-cli --skill civitai-cli -a claude-code -a zcode -a codex
+  --copy` (see README). `civ skill` is now an unknown command. To migrate,
+  install `civitai-cli` first, then remove the old copy if present
+  (`npx skills@1.10.1 remove civ-prompt`); neither `civ` nor the installer
+  deletes or rewrites existing user skill files. Node.js >= 22.20.0 is an
+  install-tool prerequisite only — `civ` itself still needs no Node/npm.
+
 ## [0.6.1] - 2026-12-03
 
 ### Fixed

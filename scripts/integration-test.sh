@@ -3,17 +3,23 @@
 #
 # Runs the real binary against the live Civitai API (anonymous) and asserts
 # exit codes plus --json response shapes for every command, including the
-# local-only skill/login/logout commands. This is the canary for upstream API
+# local-only login/logout commands. This is the canary for upstream API
 # drift: the fixture-based unit tests stay green when Civitai changes a field
 # or enum, only a live call catches that.
 #
 # Isolation: CIV_NO_BOOTSTRAP=1 and CIV_NO_CACHE=1 are exported unconditionally,
 # so the binary never writes the user PATH/registry (even a release-flavored
 # exe) and never serves a warm hash cache. USERPROFILE/HOME/APPDATA/LOCALAPPDATA
-# are redirected to repo-local scratch dirs so skill install and login/logout
-# never touch the real platform skill roots or token config. The only files
-# written are repo-local scratch dirs, removed on exit; nothing outside the
-# repo is modified.
+# are redirected to repo-local scratch dirs so login/logout and the opt-in
+# external skill-install smoke never touch the real platform skill roots or
+# token config. The only files written are repo-local scratch dirs, removed
+# on exit; nothing outside the repo is modified.
+#
+# Gated exception (CIV_TEST_SKILLS_NPM=1): an external skill-distribution
+# smoke runs `npx skills@1.10.1` (Node >=22.20.0 plus npm/GitHub network
+# access required) against this repository in dedicated scratch
+# HOME/APPDATA/project dirs — never the real user agent directories. Without
+# the gate the script needs neither Node nor npm for the skill checks.
 #
 # Gated exception: with CIV_TEST_REGISTRY=1 (isolated CI VM only — the same
 # rule as the internal/env registry tests) the bootstrap-guard section clears
@@ -69,11 +75,13 @@ export CIV_NO_CACHE=1
 WORK=".integration-work"
 MODELS=".integration-models"
 ISO=".integration-isolate"
-rm -rf "$WORK" "$MODELS" "$ISO"
+NPM_ISO=".integration-skills-npm"
+rm -rf "$WORK" "$MODELS" "$ISO" "$NPM_ISO"
 mkdir -p "$WORK" "$MODELS" "$ISO/home" "$ISO/appdata" "$ISO/localappdata"
-trap 'rm -rf "$WORK" "$MODELS" "$ISO"' EXIT
+trap 'rm -rf "$WORK" "$MODELS" "$ISO" "$NPM_ISO"' EXIT
 
-# Redirect the Windows user dirs to scratch so skill/login/logout stay local.
+# Redirect the Windows user dirs to scratch so login/logout (and the gated
+# npm skill smoke) stay local.
 export USERPROFILE="$(cygpath -w "$PWD/$ISO/home")"
 export HOME="$PWD/$ISO/home"
 export APPDATA="$(cygpath -w "$PWD/$ISO/appdata")"
@@ -194,6 +202,19 @@ run vet_miss         vet DEADBEEF00
 run vet_badinput     vet DEADBEEF
 run sync             sync "$MODELS" --format csv
 run sync_json        sync "$MODELS" --json
+# --json=compact (task 12-04-compact-json-output): whitespace-compacted twins
+# of the default --json runs above (identical query parameters, relying on
+# the CDN 5-minute cache for byte-identical payloads), plus parse-level
+# rejections of invalid --json values (no network, empty stdout).
+run search_jsoncompact search anima --json=compact --limit 3
+run search_full_jsoncompact search anima --json=compact --limit 3 --view full
+run show_jsoncompact show 2458426 --json=compact
+run tags_jsoncompact tags anima --json=compact --limit 5
+run sync_jsoncompact sync "$MODELS" --json=compact
+run sync_format_jsoncompact sync "$MODELS" --format json --json=compact
+run jsoncompact_bad_case search anima --json=COMPACT
+run jsoncompact_bad_value search anima --json=yaml
+run jsoncompact_empty search anima --json=
 run usage_error      search anima --limit 101
 run help_cmd         help
 run unknown_cmd      definitely-not-a-command
@@ -207,7 +228,7 @@ run search_timeout_bad  search anima --limit 1 --timeout 1ns
 # case below is search_help_me (the keyword is literal: "help me" is a real
 # query). upgrade's help tokens are routed by main (design D4) and asserted
 # here — distinct from the real self-update run that stays LAST.
-for c in search show recipe resolve compare vet sync tags login logout proxy skill upgrade completion; do
+for c in search show recipe resolve compare vet sync tags login logout proxy upgrade completion; do
   run "help_${c}_kw"   "$c" help
   run "help_${c}_flag" "$c" -h
 done
@@ -274,6 +295,9 @@ run proxy_set          proxy set http://127.0.0.1:7890
 snap_cfg proxy_after_set
 run proxy_get          proxy get
 run proxy_get_json     proxy get --json
+# Deterministic compact pair: the proxy report is local-only, so both runs
+# see the same config state and the bytes must match after compaction.
+run proxy_get_jsoncompact proxy get --json=compact
 run proxy_get_verbose  proxy get --verbose
 run proxy_unset        proxy unset
 snap_cfg proxy_after_unset
@@ -292,26 +316,98 @@ run proxy_unset_gh  proxy unset --github
 snap_cfg proxy_after_unsetgh
 rm -f "$CFG"
 
-# --- skill subcommand (isolated home; pure local file ops) ---
-# Install all three (claude+codex left installed for filesystem assertions;
-# zcode removed to prove remove). --json captures paths/actions.
-run skill_install    skill install --platform claude,zcode,codex --scope user --json
-run skill_update     skill update --platform claude --scope user --json
-run skill_remove     skill remove --platform zcode --scope user --json
-run skill_bad        skill install --platform bogus
-# Interactive fallback (task 11-22-skill-interactive-menu): piped stdin is
-# not a terminal, so the text prompt flow runs — now without the removed
-# Proceed confirmation. A separate isolated home with only .claude planted
-# makes detection preselect exactly claude (the cases above left .zcode/
-# .agents dirs in $ISO_HOME, which detection would otherwise pick up);
-# the empty platform line accepts that preselection, "user" picks the scope.
-INT_HOME="$ISO/home-interactive"
-mkdir -p "$INT_HOME/.claude"
-got=0
-printf '\nuser\n' | HOME="$INT_HOME" USERPROFILE="$(cygpath -w "$PWD/$INT_HOME")" \
-  "$EXE" skill install >"$WORK/skill_interactive.out" 2>"$WORK/skill_interactive.err" || got=$?
-printf '%s' "$got" > "$WORK/skill_interactive.exit"
-echo "[integration] ran skill_interactive (exit $got)"
+# --- skill command removal + external skill distribution ---
+# The embedded installer is gone (task 12-04-external-civitai-cli-skill):
+# `civ skill` is an ordinary unknown command now (exit 1, empty stdout,
+# stderr error), and neither the help pages nor the completion scripts may
+# advertise it. All offline: unknown-command handling and static script
+# text involve no network.
+run removed_skill         skill
+run removed_skill_install skill install --platform claude
+run help_skill_gone       help skill
+
+# --- external skill distribution smoke (opt-in: CIV_TEST_SKILLS_NPM=1) ---
+# Exercises the standard-layout product skill (skills/civitai-cli) through
+# the real external installer, pinned to skills@1.10.1 so upstream drift
+# fails loudly here instead of silently changing what users get. Every npx
+# invocation inherits dedicated scratch HOME/USERPROFILE/APPDATA/
+# LOCALAPPDATA/npm-cache dirs and the install targets a scratch project, so
+# the real user agent directories are never written. The simulated legacy
+# civ-prompt copy below is a fixture inside the same scratch home — the
+# smoke never deletes or rewrites a real user file.
+if [ -n "${CIV_TEST_SKILLS_NPM:-}" ]; then
+  echo "### external skill distribution smoke (skills@1.10.1, isolated dirs) ###"
+  if ! command -v npx >/dev/null 2>&1; then
+    echo "[integration] CIV_TEST_SKILLS_NPM=1 but npx is not on PATH (Node >=22.20.0 required)" >&2
+    exit 1
+  fi
+  mkdir -p "$NPM_ISO/home" "$NPM_ISO/appdata" "$NPM_ISO/localappdata" "$NPM_ISO/npm-cache" "$NPM_ISO/project"
+  export USERPROFILE="$(cygpath -w "$PWD/$NPM_ISO/home")"
+  export HOME="$PWD/$NPM_ISO/home"
+  export APPDATA="$(cygpath -w "$PWD/$NPM_ISO/appdata")"
+  export LOCALAPPDATA="$(cygpath -w "$PWD/$NPM_ISO/localappdata")"
+  export npm_config_cache="$(cygpath -w "$PWD/$NPM_ISO/npm-cache")"
+
+  # cygpath -m: drive-letter path with forward slashes — the form both Git
+  # Bash quoting and the Windows npx child resolve as a local source.
+  SKILLS_SRC="$(cygpath -m "$PWD")"
+  SKILLS_NPM="skills@1.10.1"
+  NPM_PROJ="$NPM_ISO/project"
+  NPM_SKILL_DIR="$NPM_PROJ/.zcode/skills/civitai-cli"
+
+  # Project-scope install from this repository: exactly the three product
+  # files land under .zcode/skills/civitai-cli and the lock records the
+  # civitai-cli key.
+  (cd "$NPM_PROJ" && npx -y "$SKILLS_NPM" add "$SKILLS_SRC" --skill civitai-cli -a zcode --copy -y) \
+    >"$WORK/skills_npm_add.out" 2>"$WORK/skills_npm_add.err" \
+    || { echo "  FAIL skills add civitai-cli (see $WORK/skills_npm_add.err)" >&2; exit 1; }
+  for f in SKILL.md references/civ-commands.md references/prompt-patterns.md; do
+    if [ ! -f "$NPM_SKILL_DIR/$f" ]; then
+      echo "  FAIL skills add civitai-cli: $f missing under $NPM_SKILL_DIR" >&2
+      exit 1
+    fi
+  done
+  echo "  ok   skills add civitai-cli: three product files installed (--copy)"
+  if [ ! -f "$NPM_PROJ/skills-lock.json" ] || ! grep -q '"civitai-cli"' "$NPM_PROJ/skills-lock.json"; then
+    echo "  FAIL skills add civitai-cli: skills-lock.json missing or does not record civitai-cli" >&2
+    exit 1
+  fi
+  echo "  ok   skills add civitai-cli: skills-lock.json records civitai-cli"
+
+  # Update of the externally managed copy reports up to date against the
+  # same source (no version placeholder is rendered or compared anymore).
+  (cd "$NPM_PROJ" && npx -y "$SKILLS_NPM" update civitai-cli --project --yes) \
+    >"$WORK/skills_npm_update.out" 2>"$WORK/skills_npm_update.err" \
+    || { echo "  FAIL skills update civitai-cli (see $WORK/skills_npm_update.err)" >&2; exit 1; }
+  echo "  ok   skills update civitai-cli: exit 0"
+
+  # Remove of the externally managed project copy.
+  (cd "$NPM_PROJ" && npx -y "$SKILLS_NPM" remove civitai-cli --project --yes) \
+    >"$WORK/skills_npm_remove.out" 2>"$WORK/skills_npm_remove.err" \
+    || { echo "  FAIL skills remove civitai-cli (see $WORK/skills_npm_remove.err)" >&2; exit 1; }
+  if [ -e "$NPM_SKILL_DIR" ]; then
+    echo "  FAIL skills remove civitai-cli: $NPM_SKILL_DIR still exists" >&2
+    exit 1
+  fi
+  echo "  ok   skills remove civitai-cli: project copy deleted"
+
+  # Simulated legacy install: an untracked civ-prompt copy (no external lock
+  # entry) in the scratch global root. The explicit remove deletes it — the
+  # documented second migration step, never an automatic one.
+  LEGACY_DIR="$NPM_ISO/home/.zcode/skills/civ-prompt"
+  mkdir -p "$LEGACY_DIR"
+  printf -- '---\nname: civ-prompt\ndescription: legacy fixture\n---\nlegacy\n' > "$LEGACY_DIR/SKILL.md"
+  npx -y "$SKILLS_NPM" remove civ-prompt --global --agent zcode --yes \
+    >"$WORK/skills_npm_legacy.out" 2>"$WORK/skills_npm_legacy.err" \
+    || { echo "  FAIL skills remove civ-prompt (legacy fixture) (see $WORK/skills_npm_legacy.err)" >&2; exit 1; }
+  if [ -e "$LEGACY_DIR" ]; then
+    echo "  FAIL skills remove civ-prompt: legacy fixture still exists" >&2
+    exit 1
+  fi
+  echo "  ok   skills remove civ-prompt: simulated legacy copy deleted explicitly"
+else
+  echo "[integration] external skill npm smoke skipped (set CIV_TEST_SKILLS_NPM=1 to enable; needs Node >=22.20.0)"
+fi
 
 # --- bootstrap guard: volatile exe locations must never reach the user PATH ---
 # Gated on CIV_TEST_REGISTRY (isolated CI VM only — the same rule as the
@@ -402,7 +498,7 @@ run upgrade_proxy_dead upgrade --proxy http://127.0.0.1:1
 run upgrade          upgrade
 
 echo "[integration] asserting responses..."
-python - "$WORK" "$ISO_HOME" "$INT_HOME" <<'PYEOF'
+python - "$WORK" "$ISO_HOME" <<'PYEOF'
 import json
 import os
 import re
@@ -410,7 +506,6 @@ import sys
 
 WORK = sys.argv[1]
 ISO_HOME = sys.argv[2]
-INT_HOME = sys.argv[3]
 failures = []
 
 
@@ -739,6 +834,56 @@ def walk_keys(obj, hit):
             walk_keys(v, hit)
 
 
+# --json=compact (task 12-04-compact-json-output): each compact run pairs with
+# its default --json twin above (identical query parameters), so the compact
+# bytes must equal the default bytes with whitespace outside strings removed,
+# plus exactly one trailing LF.
+def compacted(text):
+    out = []
+    in_str = False
+    esc = False
+    for ch in text:
+        if in_str:
+            out.append(ch)
+            if esc:
+                esc = False
+            elif ch == '\\':
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+            out.append(ch)
+        elif ch not in ' \t\r\n':
+            out.append(ch)
+    return ''.join(out)
+
+
+for default_label, compact_label in [
+        ('search_compact', 'search_jsoncompact'),
+        ('search_json', 'search_full_jsoncompact'),
+        ('show_compact', 'show_jsoncompact'),
+        ('tags_json', 'tags_jsoncompact'),
+        ('sync_json', 'sync_jsoncompact'),
+        ('proxy_get_json', 'proxy_get_jsoncompact')]:
+    d = out_of(default_label)
+    c = out_of(compact_label)
+    check(exit_of(compact_label) == 0 and c == compacted(d) + '\n',
+          '%s: --json=compact equals whitespace-compacted default bytes plus one LF' % compact_label)
+    check(json_of(compact_label) == json_of(default_label),
+          '%s: --json=compact parses to the same value as default --json' % compact_label)
+
+# sync --format json combines freely with the compact flag: identical bytes.
+check(out_of('sync_format_jsoncompact') == out_of('sync_jsoncompact'),
+      'sync --format json --json=compact equals sync --json=compact')
+
+# Invalid --json values fail at flag parse, before any network or filesystem
+# work: exit 1, empty stdout, and a stderr error.
+for label in ['jsoncompact_bad_case', 'jsoncompact_bad_value', 'jsoncompact_empty']:
+    check(exit_of(label) == 1 and out_of(label) == '' and err_of(label) != '',
+          '%s: invalid --json value rejected at parse with empty stdout' % label)
+
+
 def check_stack(label, want_sort):
     st = json_of(label)
     check(exit_of(label) == 0 and isinstance(st, dict)
@@ -888,11 +1033,13 @@ check(all(p >= 0 for p in positions) and positions == sorted(positions),
       'civ help: grouped headings Discover < Recipes < Local models < Utilities')
 check(all(cmd in h for cmd in ('search', 'show', 'compare', 'tags', 'recipe',
                                'vet', 'sync', 'resolve', 'login', 'logout',
-                               'proxy', 'skill', 'upgrade', 'completion',
+                               'proxy', 'upgrade', 'completion',
                                'version', 'help')),
       'civ help: final command inventory present in the groups')
 check('unbootstrap' not in h,
       'civ help: internal unbootstrap stays hidden')
+check('skill' not in h,
+      'civ help: removed skill command is no longer advertised')
 check('civ <command> help' in out_of('help_cmd'),
       'civ help: contains the "Run civ <command> help" pointer (AC6)')
 check(exit_of('unknown_cmd') == 1
@@ -915,7 +1062,6 @@ help_sigs = {
     'login': [['--key']],
     'logout': [['logout']],
     'proxy': [['socks5']],
-    'skill': [['--platform']],
     'upgrade': [['upgrade']],
     'completion': [['bash']],
 }
@@ -1099,60 +1245,31 @@ check(exit_of('proxy_unset_gh') == 0 and snap is not None
       and snap.get('proxy') == 'http://127.0.0.1:7890',
       'proxy unset --github: exit 0, github slot cleared, civitai slot kept')
 
-# skill install: three platforms, JSON results, correct native roots
-si = json_of('skill_install')
-si = si if isinstance(si, list) else []
-by_plat = {r.get('platform'): r for r in si}
-check(exit_of('skill_install') == 0 and len(si) == 3
-      and all(r.get('action') == 'installed' for r in si),
-      'skill install: exit 0, three platforms installed')
-claude_skill = os.path.join(ISO_HOME, '.claude', 'skills', 'civ-prompt', 'SKILL.md')
-codex_skill = os.path.join(ISO_HOME, '.agents', 'skills', 'civ-prompt', 'SKILL.md')
-zcode_skill = os.path.join(ISO_HOME, '.zcode', 'skills', 'civ-prompt')
-check(os.path.isfile(claude_skill), 'skill install: claude SKILL.md materialized')
-check(os.path.isfile(codex_skill), 'skill install: codex SKILL.md in .agents/skills')
-check(not os.path.exists(os.path.join(ISO_HOME, '.codex')),
-      'skill install: codex never writes .codex/')
-# version placeholder rendered to the running civ version
-if os.path.isfile(claude_skill):
-    with open(claude_skill, encoding='utf-8') as fh:
-        body = fh.read()
-    check('version:' in body and '__CIV_VERSION__' not in body,
-          'skill install: metadata.version rendered (no placeholder)')
-    check(os.path.isdir(os.path.join(ISO_HOME, '.claude', 'skills', 'civ-prompt', 'references')),
-          'skill install: references/ copied')
+# removed skill command (task 12-04-external-civitai-cli-skill): the
+# embedded installer is gone, so `civ skill` — bare or with its historical
+# arguments — is an ordinary unknown command: exit 1, empty stdout, the
+# standard stderr error. `civ help skill` misses the page index the same
+# way.
+for label in ('removed_skill', 'removed_skill_install', 'help_skill_gone'):
+    check(exit_of(label) == 1 and out_of(label).strip() == ''
+          and 'unknown command' in err_of(label),
+          '%s: exit 1, empty stdout, unknown-command stderr' % label)
 
-# skill update: same version -> up-to-date
-su = json_of('skill_update')
-su = su if isinstance(su, list) else []
-check(exit_of('skill_update') == 0 and len(su) == 1
-      and su[0].get('action') == 'up-to-date',
-      'skill update: exit 0, up-to-date (version match)')
+# no completion script may offer the removed command word
+for label in ('completion_bash', 'completion_zsh', 'completion_fish',
+              'completion_pwsh'):
+    check('skill' not in out_of(label),
+          '%s: removed skill command absent from the script' % label)
 
-# skill remove: zcode directory deleted
-sr = json_of('skill_remove')
-sr = sr if isinstance(sr, list) else []
-check(exit_of('skill_remove') == 0 and len(sr) == 1
-      and sr[0].get('action') == 'removed' and not os.path.exists(zcode_skill),
-      'skill remove: exit 0, zcode directory deleted')
-
-# skill invalid platform -> exit 1
-check(exit_of('skill_bad') == 1,
-      'skill install --platform bogus: exit 1 (usage)')
-
-# skill interactive fallback (task 11-22-skill-interactive-menu): piped
-# stdin drives the text prompts with one fewer step — no Proceed
-# confirmation — and the planted .claude marker preselects claude, whose
-# empty answer accepts it.
-claude_re = os.path.join(INT_HOME, '.claude', 'skills', 'civ-prompt', 'SKILL.md')
-check(exit_of('skill_interactive') == 0
-      and 'Select platforms' in err_of('skill_interactive')
-      and 'Proceed?' not in err_of('skill_interactive'),
-      'skill install (piped stdin): exit 0 via text fallback, no Proceed? confirmation')
-check(exit_of('skill_interactive') == 0
-      and 'installed' in out_of('skill_interactive')
-      and os.path.isfile(claude_re),
-      'skill install (piped stdin): preselected claude installed')
+# static distribution: the external product skill lives at the standard
+# layout and the embedded source is gone from the repository
+for rel in ('SKILL.md', 'references/civ-commands.md',
+            'references/prompt-patterns.md'):
+    check(os.path.isfile(os.path.join('skills', 'civitai-cli',
+                                      *rel.split('/'))),
+          'skill distribution: skills/civitai-cli/%s exists' % rel)
+check(not os.path.exists(os.path.join('internal', 'skill')),
+      'skill distribution: internal/skill embedded source is gone')
 
 # upgrade --proxy to a refused port fails fast (exit 1) before the release
 # check — the transport error surfaces immediately, no network wait (task

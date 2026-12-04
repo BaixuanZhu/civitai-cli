@@ -136,11 +136,6 @@ var completionSpec = []completionCommandSpec{
 	{"proxy", []completionFlagSpec{
 		{"github", nil},
 	}},
-	{"skill", []completionFlagSpec{
-		{"platform", []string{"claude", "zcode", "codex", "all"}},
-		{"scope", []string{"user", "project"}},
-		{"force", nil},
-	}},
 	{"upgrade", nil},
 	{"completion", nil},
 	{"version", nil},
@@ -149,9 +144,12 @@ var completionSpec = []completionCommandSpec{
 
 // completionGlobalFlags lists the five global flags once. Every script
 // offers them after each command word — the only position the tool accepts
-// them in (main rejects flags before the command name, design D1).
+// them in (main rejects flags before the command name, design D1). json's
+// value candidate is the literal --json=compact form: the CLI accepts that
+// mode only with equals syntax, so scripts complete the literal flag word
+// instead of a space-separated value.
 var completionGlobalFlags = []completionFlagSpec{
-	{"json", nil},
+	{"json", []string{"compact"}},
 	{"token", nil},
 	{"proxy", nil},
 	{"timeout", nil},

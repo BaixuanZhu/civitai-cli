@@ -194,7 +194,7 @@ func runSync(ctx context.Context, g *globals, pos []string, o *syncOptions) erro
 		}
 	}
 	markDupes(rows)
-	if err := renderSync(g.stdout(), rows, format); err != nil {
+	if err := renderSync(g.stdout(), rows, format, g.JSONCompact); err != nil {
 		return err
 	}
 	if apiErr != nil {
@@ -476,12 +476,14 @@ func syncDisplayStatus(r syncRow) string {
 }
 
 // renderSync writes the audit rows in the requested format. CSV uses
-// encoding/csv (proper quoting); JSON is the row array; table is an
-// aligned tabwriter with long names truncated for the console.
-func renderSync(w io.Writer, rows []syncRow, format string) error {
+// encoding/csv (proper quoting); JSON is the row array, with compact
+// selecting the whitespace-free layout of the same rows; table is an
+// aligned tabwriter with long names truncated for the console. The table
+// and CSV renderers ignore compact.
+func renderSync(w io.Writer, rows []syncRow, format string, compact bool) error {
 	switch format {
 	case "json":
-		return report.WriteIndent(w, rows)
+		return report.WriteJSON(w, rows, compact)
 	case "csv":
 		cw := csv.NewWriter(w)
 		if err := cw.Write(syncHeader); err != nil {

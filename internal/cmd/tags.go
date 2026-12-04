@@ -70,7 +70,7 @@ func runTags(ctx context.Context, g *globals, pos []string, o *tagsOptions) erro
 		names = append(names, t.Name)
 	}
 	if g.JSON {
-		return report.WriteIndent(g.stdout(), names)
+		return report.WriteJSON(g.stdout(), names, g.JSONCompact)
 	}
 	if len(names) == 0 {
 		_, err := fmt.Fprintln(g.stdout(), "No tags found.")

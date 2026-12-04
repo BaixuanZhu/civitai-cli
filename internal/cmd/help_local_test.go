@@ -6,10 +6,10 @@ import (
 )
 
 // TestLocalHelpPages_Content pins the curated help pages owned in this
-// file set (login, logout, proxy, skill) to their signature facts: every
+// file set (login, logout, proxy) to their signature facts: every
 // page carries Usage: and Examples:, login spells out the key precedence
-// and the stdin forms, proxy the accepted schemes, skill its flags and
-// actions. Pure constant checks — no process spawning, no network.
+// and the stdin forms, proxy the accepted schemes. Pure constant checks —
+// no process spawning, no network.
 func TestLocalHelpPages_Content(t *testing.T) {
 	cases := []struct {
 		name string
@@ -29,11 +29,6 @@ func TestLocalHelpPages_Content(t *testing.T) {
 		{"proxy", proxyHelp, []string{
 			"Usage:", "Examples:",
 			"set", "get", "unset", "socks5", "socks5h", "HTTP_PROXY",
-		}},
-		{"skill", skillHelp, []string{
-			"Usage:", "Options:", "Examples:",
-			"--platform", "--scope", "--force",
-			"install", "remove", "update",
 		}},
 	}
 	for _, tc := range cases {
@@ -65,7 +60,6 @@ func TestLocalHelpPages_SectionOrder(t *testing.T) {
 		{"login", loginHelp, true},
 		{"logout", logoutHelp, false},
 		{"proxy", proxyHelp, false},
-		{"skill", skillHelp, true},
 	}
 	for _, p := range pages {
 		u := strings.Index(p.page, "Usage:")

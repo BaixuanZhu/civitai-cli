@@ -104,7 +104,7 @@ func runCompare(ctx context.Context, g *globals, pos []string, o *compareOptions
 		return err
 	}
 	if g.JSON {
-		return report.WriteIndent(g.stdout(), res)
+		return report.WriteJSON(g.stdout(), res, g.JSONCompact)
 	}
 	renderCompareResult(g.stdout(), res, o.diff)
 	return nil

@@ -34,8 +34,8 @@ const progressPadFloor = 64
 // progressGate reports whether stdout can host the in-place progress line.
 // It is a package seam (like downloadClient) so tests can force the TTY or
 // non-TTY path deterministically even when go test runs attached to a real
-// console — the same trick as skillStdinIsConsole in cmd. The TTY probe
-// itself is internal/console.IsTerminal, never a new syscall site (prd AC6).
+// console. The TTY probe itself is internal/console.IsTerminal, never a new
+// syscall site (prd AC6).
 var progressGate = func() bool { return console.IsTerminal(os.Stdout.Fd()) }
 
 // formatProgress renders the live download state as one display string:

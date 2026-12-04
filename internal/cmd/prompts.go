@@ -38,8 +38,10 @@ type promptsReport struct {
 // image — [n] header then prompt/negativePrompt/steps/cfgScale/sampler/
 // scheduler in that order, absent fields skipped, multi-line prompt text
 // preserved verbatim (no quotes, no bullets, no line collapsing — D7).
-// JSON mode emits {prompts:[{index,url,...}], skipped:N}.
-func renderPrompts(w io.Writer, images []api.Image, jsonMode bool) error {
+// JSON mode emits {prompts:[{index,url,...}], skipped:N}; compact selects
+// the whitespace-free layout of that same value and is ignored by the
+// text mode.
+func renderPrompts(w io.Writer, images []api.Image, jsonMode bool, compact bool) error {
 	recipes := make([]promptRecipe, 0, len(images))
 	skipped := 0
 	for _, im := range images {
@@ -60,7 +62,7 @@ func renderPrompts(w io.Writer, images []api.Image, jsonMode bool) error {
 	}
 
 	if jsonMode {
-		return report.WriteIndent(w, promptsReport{Prompts: recipes, Skipped: skipped})
+		return report.WriteJSON(w, promptsReport{Prompts: recipes, Skipped: skipped}, compact)
 	}
 
 	fmt.Fprintf(w, "\nPROMPTS (%d)\n", len(recipes))

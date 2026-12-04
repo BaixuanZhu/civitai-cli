@@ -259,7 +259,7 @@ func runRecipe(ctx context.Context, g *globals, pos []string, o *recipeOptions) 
 			return err
 		}
 		if g.JSON {
-			return report.WriteIndent(g.stdout(), detail)
+			return report.WriteJSON(g.stdout(), detail, g.JSONCompact)
 		}
 		return renderRecipeDetail(g.stdout(), detail)
 	}
@@ -269,7 +269,7 @@ func runRecipe(ctx context.Context, g *globals, pos []string, o *recipeOptions) 
 		return err
 	}
 	if g.JSON {
-		return report.WriteIndent(g.stdout(), summary)
+		return report.WriteJSON(g.stdout(), summary, g.JSONCompact)
 	}
 	return renderRecipeSummary(g.stdout(), summary)
 }
@@ -311,7 +311,7 @@ func runRecipeCommunity(ctx context.Context, g *globals, versionID int, o *recip
 			return err
 		}
 		if g.JSON {
-			return report.WriteIndent(g.stdout(), summary)
+			return report.WriteJSON(g.stdout(), summary, g.JSONCompact)
 		}
 		return renderCommunityStackSummary(g.stdout(), summary)
 	}
@@ -320,7 +320,7 @@ func runRecipeCommunity(ctx context.Context, g *globals, versionID int, o *recip
 		return err
 	}
 	if g.JSON {
-		return report.WriteIndent(g.stdout(), sample)
+		return report.WriteJSON(g.stdout(), sample, g.JSONCompact)
 	}
 	return renderCommunitySample(g.stdout(), sample)
 }
@@ -348,7 +348,7 @@ func runRecipeImage(ctx context.Context, g *globals, arg string, o *recipeOption
 		return err
 	}
 	if g.JSON {
-		return report.WriteIndent(g.stdout(), detail)
+		return report.WriteJSON(g.stdout(), detail, g.JSONCompact)
 	}
 	return renderCommunityImageDetail(g.stdout(), detail)
 }

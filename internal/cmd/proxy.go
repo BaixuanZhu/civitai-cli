@@ -143,7 +143,7 @@ func runProxySet(g *globals, pos []string, o *proxyOptions) error {
 		return err
 	}
 	if g.JSON {
-		return report.WriteIndent(g.stdout(), proxyResultJSON{Status: "set", Proxy: raw, Config: config.Path(), Scope: scope})
+		return report.WriteJSON(g.stdout(), proxyResultJSON{Status: "set", Proxy: raw, Config: config.Path(), Scope: scope}, g.JSONCompact)
 	}
 	fmt.Fprintf(g.stdout(), "%s set to %s. Saved to %s\n", label, raw, config.Path())
 	return nil
@@ -174,7 +174,7 @@ func runProxyUnset(g *globals, pos []string, o *proxyOptions) error {
 		return err
 	}
 	if g.JSON {
-		return report.WriteIndent(g.stdout(), proxyResultJSON{Status: "unset", Config: config.Path(), Scope: scope})
+		return report.WriteJSON(g.stdout(), proxyResultJSON{Status: "unset", Config: config.Path(), Scope: scope}, g.JSONCompact)
 	}
 	fmt.Fprintf(g.stdout(), "%s Saved to %s\n", label, config.Path())
 	return nil
@@ -233,7 +233,7 @@ func reportProxyStatus(g *globals) error {
 		app.Debugf("proxy: no explicit proxy configured (source: %s)", source)
 	}
 	if g.JSON {
-		return report.WriteIndent(g.stdout(), proxyStatusJSON{
+		return report.WriteJSON(g.stdout(), proxyStatusJSON{
 			Persisted: cfg.Proxy,
 			Effective: effective,
 			Source:    source,
@@ -242,7 +242,7 @@ func reportProxyStatus(g *globals) error {
 				Effective: cfg.GithubProxy,
 				Source:    proxySource(cfg.GithubProxy),
 			},
-		})
+		}, g.JSONCompact)
 	}
 	fmt.Fprintf(g.stdout(), "Persisted proxy: %s\n", proxyDisplay(cfg.Proxy))
 	fmt.Fprintf(g.stdout(), "Effective proxy: %s\n", proxyDisplay(effective))

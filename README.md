@@ -64,7 +64,9 @@ civ vet FBA1195327        # AutoV2 (first 10 hex chars of the SHA256)
 
 Add `--json` to any command for machine-readable output. `search`, `show`, and
 `recipe` default to compact, versioned envelopes; `search`/`show` take
-`--view full` to restore the pre-0.5 legacy shape:
+`--view full` to restore the pre-0.5 legacy shape. For agent or pipeline
+consumption, `--json=compact` emits the same values without formatting
+whitespace (fewer tokens; equals form only, independent of `--view`):
 
 ```bash
 civ search anima --limit 5 --json | python -c "import json,sys; print(len(json.load(sys.stdin)['items']))"
@@ -76,7 +78,7 @@ civ search anima --limit 5 --json | python -c "import json,sys; print(len(json.l
 
 - **Grouped commands** — discover (`search`, `show`, `compare`, `tags`),
   recipes (`recipe`), local models (`vet`, `sync`, `resolve`), and utilities
-  (`login`/`logout`, `proxy`, `skill`, `upgrade`, `completion`, `version`,
+  (`login`/`logout`, `proxy`, `upgrade`, `completion`, `version`,
   `help`); `civ help` groups them the same way.
 - **Vetting flagship** — `vet` accepts a file path, a 64-char SHA256, or a
   10-char AutoV2; `sync` batch-audits a directory with a size/mtime hash cache,
@@ -89,16 +91,20 @@ civ search anima --limit 5 --json | python -c "import json,sys; print(len(json.l
 - **Compact versioned JSON** — `--json` emits small envelopes
   (`civ.search/v1`, `civ.show/v1`, `civ.recipe/v1`; `schemaVersion: 1` for
   resolve and compare), while `--view full` on `search`/`show` reproduces the
-  pre-0.5 output byte-for-byte.
+  pre-0.5 output byte-for-byte. `--json=compact` strips the formatting
+  whitespace from any JSON output (identical values, one trailing newline);
+  in captured samples (2026-12-04, five compact-view searches, o200k_base
+  tokenizer) that saved 34.32% of input tokens — savings vary by payload.
 - **Local readiness** — `civ resolve` evaluates only the refs you pass (local
   path, full SHA256, versioned AIR, `version:<id>`) with exact-hash matching
   and no downloads.
 - **Comparison** — `civ compare models|versions` diffs 2–5 exact IDs with
   all-or-nothing fetches; `--diff` hides fields confirmed equal.
-- **Bundled Agent Skill** — `civ skill install` ships the embedded `civ-prompt`
-  skill to claude / zcode / codex, teaching coding agents to build text-to-image
-  prompts from real Civitai trigger words and example-image recipes via
-  `civ recipe`.
+- **Agent Skill** — the `civitai-cli` skill (standard
+  [Agent Skills](https://agentskills.io) layout under `skills/`) teaches coding
+  agents to build text-to-image prompts from real Civitai trigger words and
+  example-image recipes via `civ recipe`; installed and updated externally with
+  `npx skills add` (see [Agent Skill](#agent-skill-civitai-cli--external-installation)).
 - **Self-update** — `civ upgrade` pulls the latest GitHub Release, verifies
   SHA256 against `checksums.txt`, and swaps the binary via a same-volume `.bak`
   rename with rollback.
@@ -196,6 +202,7 @@ Global flags are accepted **after the command name** only:
 | Flag | Default | Description |
 |---|---|---|
 | `--json` | off | Machine-readable output; all human decoration is turned off. |
+| `--json=compact` | off | Same JSON values with all formatting whitespace removed (one trailing newline kept); saves tokens for agent/pipeline consumers. Equals form only — `--json compact` with a space is not accepted. |
 | `--token <key>` | empty | API token; overrides `CIVITAI_API_KEY` and the saved config. Anonymous by default. |
 | `--proxy <url>` | empty | Outbound proxy URL (`http://`, `https://`, `socks5://`, or `socks5h://`); overrides the saved proxy and `HTTP(S)_PROXY` for this invocation. |
 | `--timeout <dur>` | `30s` | Per-request HTTP timeout (Go duration, e.g. `10s`, `1m`). |
@@ -616,73 +623,80 @@ Checks the latest GitHub Release of `BaixuanZhu/civitai-cli`, compares versions
 replaces the running exe via a `.bak` rename (with rollback on failure).
 Leftover `.bak` files are cleaned on every startup.
 
-### `civ skill <action>` — install the civ-prompt Agent Skill
+### Agent Skill (`civitai-cli`) — external installation
+
+The repository ships **civitai-cli**, a standard
+[Agent Skills](https://agentskills.io) skill under `skills/civitai-cli/`, that
+teaches a coding agent to craft text-to-image prompts from real Civitai data:
+the trigger words (`trainedWords`) that activate a LoRA, plus example-image
+recipes (prompt / negativePrompt / steps / cfgScale / sampler / scheduler) read
+through `civ recipe` (a prompt-free summary, then one explicitly selected
+example's detail; `civ vet/show --prompts --json` remains the legacy path). The
+skill works from the compact `--json` envelopes by default.
+
+The skill is **not** embedded in the binary and `civ` has no `skill` command —
+installation, update, and removal are handled by the external
+[skills CLI](https://github.com/vercel-labs/skills), which keeps the Go binary
+free of Node/npm and lets the skill version travel with the Git ref instead of
+the exe.
+
+**Prerequisites:** Node.js **>= 22.20.0** (for `npx`), network access to npm
+and GitHub at install/update time, and a compatible `civ` executable on `PATH`
+at use time (the skill drives `civ`; Civitai network access is needed when the
+agent runs it). `civ` itself never needs Node — this is an install-tool
+prerequisite only.
+
+**Install (project scope, commit the lock file):**
 
 ```bash
-civ skill install                          # interactive: pick platforms + scope (menus on a terminal)
-civ skill install --platform claude,zcode,codex --scope user
-civ skill install --platform all --force   # non-interactive, overwrite an existing copy
-civ skill update --platform claude         # rewrite only when the version differs
-civ skill remove --platform zcode          # delete the skill directory
-civ skill install --platform codex --json  # machine-readable [{platform,path,action}]
+npx skills@1.10.1 add BaixuanZhu/civitai-cli --skill civitai-cli -a claude-code -a zcode -a codex --copy
 ```
 
-`civ skill` installs, removes, and updates **civ-prompt**, a bundled
-[Agent Skills](https://agentskills.io) skill that teaches a coding agent to craft
-text-to-image prompts from real Civitai data: the trigger words (`trainedWords`)
-that activate a LoRA, plus example-image recipes (prompt / negativePrompt / steps /
-cfgScale / sampler / scheduler) read through `civ recipe` (a prompt-free summary,
-then one explicitly selected example's detail; `civ vet/show --prompts --json`
-remains the legacy path). The skill works from the compact `--json` envelopes by
-default. The skill tree is embedded in the binary (`go:embed`), so any installed
-`civ` can install it without the repository source on disk. This is a purely
-local file operation — no network.
+This installs a real copy into each selected agent's project skill root
+(`.claude/skills/`, `.zcode/skills/`, `.agents/skills/`) and records the skill
+in `skills-lock.json` — commit that file so teammates and CI restore the exact
+same content (`npx skills@1.10.1 install --frozen-lockfile`).
 
-| Flag | Default | Description |
-|---|---|---|
-| `--platform` | none | `claude`, `zcode`, `codex` (comma-separated) or `all`. **Omit for interactive selection.** |
-| `--scope` | `user` | `user` (global home) or `project` (current directory). |
-| `--force` | off | Overwrite an existing skill without prompting. |
-| `--json` | off | Emit a `[{platform,path,action}]` array instead of the human summary. |
+**Install (global / user scope):**
 
-**Platform → skill root.** Each platform gets a real copy in its native root (no
-symlinks, so Windows needs no elevated privileges):
+```bash
+npx skills@1.10.1 add BaixuanZhu/civitai-cli --skill civitai-cli -a claude-code -a zcode -a codex --copy -g
+```
 
-| Platform | user scope | project scope |
-|---|---|---|
-| `claude` | `~/.claude/skills/civ-prompt/` | `<cwd>/.claude/skills/civ-prompt/` |
-| `zcode` | `~/.zcode/skills/civ-prompt/` | `<cwd>/.zcode/skills/civ-prompt/` |
-| `codex` | `~/.agents/skills/civ-prompt/` | `<cwd>/.agents/skills/civ-prompt/` |
+**Pin a release:** append the release tag to the source so the skill version
+always matches a published `civ` release (recommended for reproducibility):
 
-> codex reads the shared `.agents/skills/` root, **not** `.codex/skills/`. When both
-> zcode and codex are selected, each gets its own native copy (zcode then sees two;
-> its `.zcode/skills` copy takes priority). If codex is not detected, the skill is
-> still written to `.agents/skills/` and takes effect once codex is installed — a
-> stderr warning notes this.
+```bash
+npx skills@1.10.1 add BaixuanZhu/civitai-cli@v0.7.0 --skill civitai-cli -a claude-code -a zcode -a codex --copy -g
+```
 
-**Interactive mode** (no `--platform`): civ detects installed platforms
-(`~/.claude`, `~/.zcode`, `~/.codex`/`~/.agents`, or binaries on PATH) and
-preselects them. On a terminal the choices are arrow-key menus: a platform
-multi-select (up/down move, Space toggles, `a` toggles all, Enter accepts),
-a scope single-select (default `user`), and — when the target already
-exists — an `overwrite` / `skip` / `backup` single-select (default `skip`;
-`backup` renames the old directory to `civ-prompt.bak`). `q`, `Esc`, or
-`Ctrl+C` cancels with exit `1`; canceling the conflict menu picks the safe
-`skip`. After the choices, the resolved target paths print once and the
-action runs immediately — there is no confirmation step. When stdin is not a
-terminal (pipes, CI), civ falls back to plain text prompts on stderr with
-the same defaults, minus the confirmation. `--force` overwrites without
-prompting. The `civ-prompt.bak` backup is kept for safety; its `name` no
-longer matches the directory name, so platform skill scanners ignore it (it
-is not loaded as a duplicate). `remove` deletes only the active
-`civ-prompt/` — delete any leftover `.bak` manually if you want it gone.
+**Update and remove** (use the same scope you installed with):
 
-**Actions reported:** `installed`, `updated`, `up-to-date`, `skipped`, `removed`,
-`backed-up`, `not-found`. `update` compares the installed `metadata.version`
-against the running civ version and rewrites only when they differ (or `--force`),
-preserving the skill name. `remove` deletes only `civ-prompt/` and never touches
-zcode's `.skills_store_lock.json`. Exit codes: `0` success, `1` usage error
-(unknown action, invalid platform/scope, or interactive cancel).
+```bash
+npx skills@1.10.1 update civitai-cli            # project scope; add -g for global
+npx skills@1.10.1 remove civitai-cli            # project scope; add -g for global
+```
+
+`civ upgrade` updates only the `civ` binary — it does not touch externally
+installed skills. Re-run the pinned `add` (or `update`) when you want a newer
+skill, and keep the skill tag in step with the `civ` version you run.
+
+**Migrating from the old `civ-prompt` skill:** the rename to `civitai-cli`
+does not migrate existing copies — the two names have different lock keys and
+install directories, so they can coexist and would load duplicate guidance.
+Migrate explicitly, in this order:
+
+1. Install `civitai-cli` as above and verify it works (for example, ask the
+   agent to ground a prompt with `civ recipe`).
+2. Only then remove the old copy with the matching scope:
+
+   ```bash
+   npx skills@1.10.1 remove civ-prompt        # add -g if it was installed globally
+   ```
+
+Neither `civ` nor the installer ever auto-deletes or rewrites your existing
+skill files; installing first keeps a working skill in place if the network
+operation fails.
 
 ### `civ version` / `civ help`
 
@@ -759,6 +773,7 @@ token you only see what your account settings allow.
 | `CIV_NO_BOOTSTRAP` | Non-empty disables the startup user-`PATH` registration (any build). |
 | `CIV_NO_CACHE` | Non-empty bypasses the `sync` hash cache entirely (read **and** write). Used by integration tests so cached responses cannot mask upstream API drift. |
 | `CIV_TEST_REGISTRY` | `=1` enables the gated registry round-trip test (`internal/env`). **CI isolated VM only — never set on a developer machine.** Daily `go test` skips it when unset. |
+| `CIV_TEST_SKILLS_NPM` | `=1` enables the integration script's external skill-install smoke (`npx skills@1.10.1` against this repo in isolated scratch dirs). Needs Node >=22.20.0 and npm/GitHub network access; never touches real user agent directories. |
 | `CIV_INSTALLER_MIRROR` | `install.ps1` download URL prefix override (trailing slash optional); defaults to the GitHub Release feed. |
 
 ---

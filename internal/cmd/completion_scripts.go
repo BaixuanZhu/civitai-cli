@@ -11,10 +11,13 @@ package cmd
 //   - position 1 completes command names only; flags never complete there
 //     (the CLI accepts global flags only after the command name);
 //   - every user-facing command word completes: search show vet sync tags
-//     login logout proxy skill upgrade completion version help — never
+//     login logout proxy upgrade completion version help — never
 //     unbootstrap (design D7);
 //   - after the command word, per-command flags plus the five global flags
 //     complete; enumerable flags also complete their values;
+//   - the whitespace-compacting JSON mode completes only as the literal
+//     --json=compact next to bare --json (the CLI requires the equals form,
+//     so no script may offer a space-separated json value);
 //   - free-form values (--base, --tag, --user, --limit, ids, keys, URLs,
 //     --token, --proxy, --timeout) get no value candidates;
 //   - `civ proxy set` completes the http:// https:// socks5:// socks5h://
@@ -22,7 +25,7 @@ package cmd
 
 // bashCompletionScript is the bash completion program for civ. It completes
 // command names in position 1, enum values after the flag (space and
-// --flag=value forms), action words for proxy/skill/completion, and
+// --flag=value forms), action words for proxy/completion, and
 // per-command flags plus the globals after the command word. Uses only
 // compgen -W, so it works on Git Bash (Windows) and other minimal bash
 // builds.
@@ -39,7 +42,7 @@ _civ() {
 
     # Command names complete only in position 1; flags never do.
     if [ "$COMP_CWORD" -eq 1 ]; then
-        COMPREPLY=( $(compgen -W "search show recipe resolve compare vet sync tags login logout proxy skill upgrade completion version help" -- "$cur") )
+        COMPREPLY=( $(compgen -W "search show recipe resolve compare vet sync tags login logout proxy upgrade completion version help" -- "$cur") )
         return 0
     fi
 
@@ -79,14 +82,6 @@ _civ() {
             COMPREPLY=( $(compgen -W "table csv json" -- "$cur") )
             return 0
             ;;
-        --scope)
-            COMPREPLY=( $(compgen -W "user project" -- "$cur") )
-            return 0
-            ;;
-        --platform)
-            COMPREPLY=( $(compgen -W "claude zcode codex all" -- "$cur") )
-            return 0
-            ;;
         # Free-form flag values (incl. the global value flags): no candidates.
         --base|--tag|--user|--limit|--examples|--example|-v|--ver|--ext|--concurrency|--key|-t|--token|--proxy|--timeout)
             return 0
@@ -99,8 +94,6 @@ _civ() {
         --period=*)   COMPREPLY=( $(compgen -W "day week month year all" -- "${cur#--period=}") ); return 0 ;;
         --type=*)     COMPREPLY=( $(compgen -W "checkpoint lora locon ti textualinversion hypernet hypernetwork dora controlnet upscaler motionmodule vae textencoder unet clipvision poses wildcards workflows comfyworkflows detection visionlanguage clip llm aestheticgradient other" -- "${cur#--type=}") ); return 0 ;;
         --format=*)   COMPREPLY=( $(compgen -W "table csv json" -- "${cur#--format=}") ); return 0 ;;
-        --scope=*)    COMPREPLY=( $(compgen -W "user project" -- "${cur#--scope=}") ); return 0 ;;
-        --platform=*) COMPREPLY=( $(compgen -W "claude zcode codex all" -- "${cur#--platform=}") ); return 0 ;;
         --view=*)     COMPREPLY=( $(compgen -W "compact full" -- "${cur#--view=}") ); return 0 ;;
         --source=*)   COMPREPLY=( $(compgen -W "official community" -- "${cur#--source=}") ); return 0 ;;
     esac
@@ -109,7 +102,6 @@ _civ() {
     if [ "$COMP_CWORD" -eq 2 ]; then
         case "$cmd" in
             proxy)      COMPREPLY=( $(compgen -W "set get unset" -- "$cur") ); return 0 ;;
-            skill)      COMPREPLY=( $(compgen -W "install remove update" -- "$cur") ); return 0 ;;
             completion) COMPREPLY=( $(compgen -W "bash zsh fish powershell" -- "$cur") ); return 0 ;;
         esac
     fi
@@ -123,22 +115,21 @@ _civ() {
     # Per-command flags plus the five global flags (unreachable in
     # position 1 by construction, matching the CLI's accepted position).
     case "$cmd" in
-        search)     COMPREPLY=( $(compgen -W "--type --base --sort --period --tag --user --limit --view --json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        show)       COMPREPLY=( $(compgen -W "-v --ver --prompts --view --json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        recipe)     COMPREPLY=( $(compgen -W "--examples --example --source --sort --limit --stack-summary --json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        resolve)    COMPREPLY=( $(compgen -W "--json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        compare)    COMPREPLY=( $(compgen -W "--diff --json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        vet)        COMPREPLY=( $(compgen -W "--prompts --json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        sync)       COMPREPLY=( $(compgen -W "--ext --format --concurrency --rehash --json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        tags)       COMPREPLY=( $(compgen -W "--limit --json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        login)      COMPREPLY=( $(compgen -W "--key -t --json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        logout)     COMPREPLY=( $(compgen -W "--json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        proxy)      COMPREPLY=( $(compgen -W "--github --json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        skill)      COMPREPLY=( $(compgen -W "--platform --scope --force --json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        upgrade)    COMPREPLY=( $(compgen -W "--json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        completion) COMPREPLY=( $(compgen -W "--json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        version)    COMPREPLY=( $(compgen -W "--json --token --proxy --timeout --verbose" -- "$cur") ) ;;
-        help)       COMPREPLY=( $(compgen -W "--json --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        search)     COMPREPLY=( $(compgen -W "--type --base --sort --period --tag --user --limit --view --json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        show)       COMPREPLY=( $(compgen -W "-v --ver --prompts --view --json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        recipe)     COMPREPLY=( $(compgen -W "--examples --example --source --sort --limit --stack-summary --json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        resolve)    COMPREPLY=( $(compgen -W "--json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        compare)    COMPREPLY=( $(compgen -W "--diff --json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        vet)        COMPREPLY=( $(compgen -W "--prompts --json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        sync)       COMPREPLY=( $(compgen -W "--ext --format --concurrency --rehash --json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        tags)       COMPREPLY=( $(compgen -W "--limit --json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        login)      COMPREPLY=( $(compgen -W "--key -t --json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        logout)     COMPREPLY=( $(compgen -W "--json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        proxy)      COMPREPLY=( $(compgen -W "--github --json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        upgrade)    COMPREPLY=( $(compgen -W "--json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        completion) COMPREPLY=( $(compgen -W "--json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        version)    COMPREPLY=( $(compgen -W "--json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
+        help)       COMPREPLY=( $(compgen -W "--json --json=compact --token --proxy --timeout --verbose" -- "$cur") ) ;;
         *)          return 0 ;;
     esac
     return 0
@@ -150,7 +141,7 @@ complete -F _civ civ
 // zshCompletionScript is the zsh completion program for civ: #compdef civ
 // plus an _arguments -C dispatch — command words in position 1, then a
 // per-command nested _arguments spec offering the command's flags, the five
-// globals, and (enum flags) their value sets. Proxy/skill/completion
+// globals, and (enum flags) their value sets. Proxy/completion
 // positional arguments complete via _values on CURRENT == 3.
 const zshCompletionScript = `#compdef civ
 # zsh completion for the civ CLI (static script, civ completion zsh).
@@ -162,9 +153,12 @@ _civ() {
 
     # The five global flags, offered only inside the args state — i.e.
     # only after the command word, the position the CLI accepts them in.
+    # --json=compact is a literal candidate: the CLI accepts the compact
+    # mode only in equals form, never as a space-separated value.
     local -a global_specs
     global_specs=(
         '--json[machine-readable output]'
+        '--json=compact[compact JSON without formatting whitespace]'
         '--token[API token]:token:'
         '--proxy[proxy URL]:url:'
         '--timeout[per-request timeout]:seconds:'
@@ -190,7 +184,6 @@ _civ() {
                 'login:save an API token to the config file'
                 'logout:remove the saved API token'
                 'proxy:save, show, or clear the persisted proxy'
-                'skill:install, remove, or update the bundled skill'
                 'upgrade:self-update from the latest release'
                 'completion:print a shell completion script'
                 'version:print the civ version'
@@ -277,20 +270,6 @@ _civ() {
                             "${global_specs[@]}"
                     fi
                     ;;
-                skill)
-                    if (( CURRENT == 3 )); then
-                        _values 'skill action' \
-                            'install[install the civ-prompt skill]' \
-                            'remove[remove the civ-prompt skill]' \
-                            'update[update the civ-prompt skill]'
-                    else
-                        _arguments \
-                            '--platform[target platforms]:platforms:(claude zcode codex all)' \
-                            '--scope[install scope]:scope:(user project)' \
-                            '--force[overwrite without prompting]' \
-                            "${global_specs[@]}"
-                    fi
-                    ;;
                 completion)
                     if (( CURRENT == 3 )); then
                         _values 'shell' \
@@ -325,7 +304,7 @@ const fishCompletionScript = `# fish completion for the civ CLI (static script, 
 # Install persistently:      civ completion fish > ~/.config/fish/completions/civ.fish
 
 # Command names only while no subcommand is present yet (position 1).
-complete -c civ -n '__fish_use_subcommand' -a 'search show recipe resolve compare vet sync tags login logout proxy skill upgrade completion version help'
+complete -c civ -n '__fish_use_subcommand' -a 'search show recipe resolve compare vet sync tags login logout proxy upgrade completion version help'
 
 # civ search
 complete -c civ -n '__fish_seen_subcommand_from search' -l type -x -a 'checkpoint lora locon ti textualinversion hypernet hypernetwork dora controlnet upscaler motionmodule vae textencoder unet clipvision poses wildcards workflows comfyworkflows detection visionlanguage clip llm aestheticgradient other'
@@ -374,20 +353,16 @@ complete -c civ -n '__fish_seen_subcommand_from proxy' -n 'not __fish_seen_subco
 complete -c civ -n '__fish_seen_subcommand_from proxy' -n '__fish_seen_subcommand_from set' -a 'http:// https:// socks5:// socks5h://'
 complete -c civ -n '__fish_seen_subcommand_from proxy' -l github -d 'Target the GitHub-only proxy slot (set/unset)'
 
-# civ skill — actions first, then flags
-complete -c civ -n '__fish_seen_subcommand_from skill' -n 'not __fish_seen_subcommand_from install remove update' -a 'install remove update'
-complete -c civ -n '__fish_seen_subcommand_from skill' -l platform -x -a 'claude zcode codex all'
-complete -c civ -n '__fish_seen_subcommand_from skill' -l scope -x -a 'user project'
-complete -c civ -n '__fish_seen_subcommand_from skill' -l force -d 'Overwrite without prompting'
-
 # civ completion — shell names as the first argument
 complete -c civ -n '__fish_seen_subcommand_from completion' -n 'not __fish_seen_subcommand_from bash zsh fish powershell' -a 'bash zsh fish powershell'
 
 # Global flags: only after a command word, matching the CLI's parsing.
 # --token/--proxy/--timeout take free-form values (-x offers no candidates);
-# --json/--verbose are switches.
-set -l civ_global_condition '__fish_seen_subcommand_from search show recipe resolve compare vet sync tags login logout proxy skill upgrade completion version help'
+# --json/--verbose are switches; --json=compact completes as a literal
+# candidate (the CLI accepts the compact mode only in equals form).
+set -l civ_global_condition '__fish_seen_subcommand_from search show recipe resolve compare vet sync tags login logout proxy upgrade completion version help'
 complete -c civ -n "$civ_global_condition" -l json -d 'Machine-readable output'
+complete -c civ -n "$civ_global_condition" -a '--json=compact' -d 'Compact JSON without formatting whitespace'
 complete -c civ -n "$civ_global_condition" -l token -x -d 'API token'
 complete -c civ -n "$civ_global_condition" -l proxy -x -d 'Proxy URL for this invocation'
 complete -c civ -n "$civ_global_condition" -l timeout -x -d 'Per-request timeout'
@@ -398,7 +373,7 @@ complete -c civ -n "$civ_global_condition" -l verbose -d 'Verbose logging'
 // registered for Windows PowerShell 5.1+ (no ternary operator, no ??
 // operator, no class syntax). It mirrors the other three scripts: command
 // words in position 1, enum values after enumerable flags (space and
-// --flag=value forms), action words for proxy/skill/completion, proxy-set
+// --flag=value forms), action words for proxy/completion, proxy-set
 // scheme prefixes, then per-command flags plus the five globals — the
 // globals only after the command word, by construction.
 const powershellCompletionScript = `# powershell completion for the civ CLI (static script, civ completion powershell).
@@ -409,8 +384,10 @@ const powershellCompletionScript = `# powershell completion for the civ CLI (sta
 Register-ArgumentCompleter -Native -CommandName 'civ' -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
 
-    $commands = @('search', 'show', 'recipe', 'resolve', 'compare', 'vet', 'sync', 'tags', 'login', 'logout', 'proxy', 'skill', 'upgrade', 'completion', 'version', 'help')
-    $globalFlags = @('--json', '--token', '--proxy', '--timeout', '--verbose')
+    $commands = @('search', 'show', 'recipe', 'resolve', 'compare', 'vet', 'sync', 'tags', 'login', 'logout', 'proxy', 'upgrade', 'completion', 'version', 'help')
+    # --json=compact rides the flag list as a literal: the CLI accepts the
+    # compact mode only in equals form, so it is never an enum value here.
+    $globalFlags = @('--json', '--json=compact', '--token', '--proxy', '--timeout', '--verbose')
 
     # Enumerable flags: flag name -> value candidates.
     $enumValues = @{
@@ -418,8 +395,6 @@ Register-ArgumentCompleter -Native -CommandName 'civ' -ScriptBlock {
         '--period'   = @('day', 'week', 'month', 'year', 'all')
         '--type'     = @('checkpoint', 'lora', 'locon', 'ti', 'textualinversion', 'hypernet', 'hypernetwork', 'dora', 'controlnet', 'upscaler', 'motionmodule', 'vae', 'textencoder', 'unet', 'clipvision', 'poses', 'wildcards', 'workflows', 'comfyworkflows', 'detection', 'visionlanguage', 'clip', 'llm', 'aestheticgradient', 'other')
         '--format'   = @('table', 'csv', 'json')
-        '--scope'    = @('user', 'project')
-        '--platform' = @('claude', 'zcode', 'codex', 'all')
         '--view'     = @('compact', 'full')
         '--source'   = @('official', 'community')
     }
@@ -441,7 +416,6 @@ Register-ArgumentCompleter -Native -CommandName 'civ' -ScriptBlock {
         'login'      = @('--key', '-t')
         'logout'     = @()
         'proxy'      = @('--github')
-        'skill'      = @('--platform', '--scope', '--force')
         'upgrade'    = @()
         'completion' = @()
         'version'    = @()
@@ -526,7 +500,6 @@ Register-ArgumentCompleter -Native -CommandName 'civ' -ScriptBlock {
     if ($afterCmd -eq 0) {
         $actions = @()
         if ($cmd -eq 'proxy') { $actions = @('set', 'get', 'unset') }
-        elseif ($cmd -eq 'skill') { $actions = @('install', 'remove', 'update') }
         elseif ($cmd -eq 'completion') { $actions = @('bash', 'zsh', 'fish', 'powershell') }
         if ($actions.Count -gt 0) {
             foreach ($a in $actions) {

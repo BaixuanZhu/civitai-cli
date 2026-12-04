@@ -157,17 +157,17 @@ func runVet(ctx context.Context, g *globals, pos []string, o *vetOptions) error 
 	// The focused prompt-JSON view keeps its exact {prompts,skipped}
 	// contract and returns before the latest context is derived.
 	if g.JSON && o.prompts {
-		return renderPrompts(g.stdout(), v.Images, true)
+		return renderPrompts(g.stdout(), v.Images, true, g.JSONCompact)
 	}
 	latest := deriveVetLatestPublished(v, m)
 	if g.JSON {
-		return report.WriteIndent(g.stdout(), newVetReport(hash, v, m, latest))
+		return report.WriteJSON(g.stdout(), newVetReport(hash, v, m, latest), g.JSONCompact)
 	}
 	if err := renderVetReport(g.stdout(), v, m, latest); err != nil {
 		return err
 	}
 	if o.prompts {
-		return renderPrompts(g.stdout(), v.Images, false)
+		return renderPrompts(g.stdout(), v.Images, false, g.JSONCompact)
 	}
 	return nil
 }

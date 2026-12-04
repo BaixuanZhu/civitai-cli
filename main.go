@@ -72,8 +72,6 @@ func main() {
 		cmd.Logout(os.Args[2:])
 	case "proxy":
 		cmd.Proxy(os.Args[2:])
-	case "skill":
-		cmd.Skill(os.Args[2:])
 	case "upgrade":
 		// upgrade parses its own --proxy flag inside Run, so it bypasses the
 		// runner's help handling; main routes its help tokens directly (task
@@ -167,7 +165,6 @@ Commands:
     login [key]      Save an API token: --key/-t <key>, one positional <key>, --token, or a stdin prompt
     logout           Remove the saved API token
     proxy <action>   Save/show/clear the outbound proxy (set/get/unset; bare = status)
-    skill <action>   Install/remove/update the civ-prompt skill (claude/zcode/codex; interactive or --platform)
     upgrade          Self-update from the latest GitHub Release ([--proxy <url>])
     completion <shell>  Print a shell completion script (bash, zsh, fish, powershell)
     version          Print the civ version
@@ -177,6 +174,7 @@ Run "civ <command> help" or "civ help <command>" (or civ <command> -h) for flags
 
 Global flags (after the command name):
   --json           Machine-readable output (human decoration off)
+  --json=compact   Same JSON without formatting whitespace (saves tokens)
   --token <key>    API token; overrides CIVITAI_API_KEY and the saved config (anonymous by default)
   --proxy <url>    Outbound proxy for this invocation; overrides the saved proxy and HTTP(S)_PROXY
   --timeout <dur>  Per-request HTTP timeout (default 30s)

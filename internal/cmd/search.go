@@ -184,19 +184,20 @@ func runSearch(ctx context.Context, g *globals, pos []string, o *searchOptions) 
 
 	if g.JSON {
 		if view == "full" {
-			// Legacy escape path: the verbatim upstream items array,
-			// byte-for-byte as the pre-compact default.
+			// Legacy escape path: the upstream items array as raw bytes, so
+			// number spellings and string escapes never round-trip; compact
+			// mode only strips formatting whitespace from those bytes.
 			items, err := api.ModelsRawItems(raw)
 			if err != nil {
 				return err
 			}
-			return report.WriteRaw(g.stdout(), items)
+			return report.WriteRawJSON(g.stdout(), items, g.JSONCompact)
 		}
 		env, err := api.ParseCompactModels(raw)
 		if err != nil {
 			return err
 		}
-		return report.WriteIndent(g.stdout(), env)
+		return report.WriteJSON(g.stdout(), env, g.JSONCompact)
 	}
 	models, err := api.ParseModels(raw)
 	if err != nil {

@@ -1,13 +1,12 @@
 ---
-name: civ-prompt
+name: civitai-cli
 description: Craft text-to-image prompts (文生图提示词) for Stable Diffusion, SDXL, Flux, Illustrious, and Anima using real Civitai data through the civ CLI. Use when writing or refining a prompt, choosing a LoRA or checkpoint, needing trigger words (触发词) to activate a LoRA, or reusing example-image recipes (prompt, negative prompt 负向提示词, steps, cfgScale, sampler, scheduler). Runs civ recipe/search/show/vet to ground prompts in verified trigger words and generation recipes instead of guessing.
 license: MIT
-metadata:
-  version: "__CIV_VERSION__"
+compatibility: Requires a compatible civ executable (civitai-cli) on PATH and network access to civitai.com.
 allowed-tools: Bash(civ:*)
 ---
 
-# civ-prompt
+# civitai-cli
 
 ## Overview
 
@@ -30,19 +29,21 @@ generate images. You assemble the prompt; the user's image tool renders it.
 ## Workflow
 
 1. Locate the model version. Pick the entry point that matches what you have:
-   - Local file (or hash): `civ vet <path> --json`, then use the reported
-     `version.id` with `civ recipe <versionId> --json`.
-   - Known model and version id: `civ recipe <versionId> --json` (one request,
-     prompt-free summary with trigger words, counts, and example summaries).
-   - A concept with no id yet: `civ search <concept> --type lora --json` (compact
-     envelope by default), then `civ recipe <versionId> --json` on the chosen hit.
+   - Local file (or hash): `civ vet <path> --json=compact`, then use the
+     reported `version.id` with `civ recipe <versionId> --json=compact`.
+   - Known model and version id: `civ recipe <versionId> --json=compact` (one
+     request, prompt-free summary with trigger words, counts, and example
+     summaries).
+   - A concept with no id yet: `civ search <concept> --type lora --json=compact`
+     (compact envelope by default), then `civ recipe <versionId> --json=compact`
+     on the chosen hit.
 2. Extract the data from the JSON:
    - Trigger words: `subject.trainedWords` — the exact strings that activate the LoRA.
    - Example summaries: `examples[]` with `sourceIndex`, `parameters` (steps,
      cfgScale, sampler, scheduler, seed, size, denoise), and text-availability
      statuses. Summaries never contain prompt text, including a summary of one.
    - Full prompt text: only after choosing a `sourceIndex`, run
-     `civ recipe <versionId> --example <sourceIndex> --json` and read
+     `civ recipe <versionId> --example <sourceIndex> --json=compact` and read
      `example.textParameters.prompt` / `.negativePrompt`.
 3. Assemble the prompt:
    - Include every required trigger word verbatim, usually near the front.
@@ -61,7 +62,10 @@ generate images. You assemble the prompt; the user's image tool renders it.
   suggestions. Prefer them over generic prompt boilerplate.
 - Anonymous by default: no token is needed for search/show/vet/tags. A token
   (`civ login`) only unlocks personal-state and gated NSFW queries.
-- `--json` is machine-readable; parse it rather than scraping the human table.
+- `--json=compact` is the preferred machine-readable form for agent use:
+  identical values with the formatting whitespace removed (fewer tokens). It
+  changes whitespace only and is independent of `--view compact|full`, which
+  selects field detail; bare `--json` keeps the indented output.
 - Missing metadata never yields a recipe: in `civ recipe` it appears as
   `metadataStatus: notProvided` and `selection.withoutMetadata`; in the legacy
   `show -v --prompts` view those images are counted in `skipped`.

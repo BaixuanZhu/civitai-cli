@@ -68,7 +68,7 @@ func TestIsBareHelp(t *testing.T) {
 // TestCuratedHelpPages checks the five Wave A1 pages against the layout
 // contract (design D3): the three sections in order, signature flag rows
 // with real enum/default values, and at least one --json example. The
-// cross-all-pages section-order test is Wave C — login/logout/proxy/skill
+// cross-all-pages section-order test is Wave C — login/logout/proxy
 // belong to Wave B and are deliberately not referenced here.
 func TestCuratedHelpPages(t *testing.T) {
 	pages := []struct {
@@ -132,10 +132,9 @@ func hasJSONExample(body string) bool {
 // must document json availability (--json reaches the rendered page via
 // the appended global block), and must not duplicate any global-flag row
 // outside that block (prd R4: one shared constant, never copy-pasted).
-// The eleventh page, upgrade.Help(), takes the same audit in
-// internal/upgrade/upgrade_test.go — cmd cannot import upgrade (design D4
-// keeps the runner unaware of it), so the table stops at the ten
-// runner-routed constants.
+// upgrade.Help() takes the same audit in internal/upgrade/upgrade_test.go —
+// cmd cannot import upgrade (design D4 keeps the runner unaware of it), so
+// the table stops at the runner-routed constants.
 func TestAllHelpPages_SectionOrder(t *testing.T) {
 	pages := []struct {
 		name    string
@@ -153,7 +152,6 @@ func TestAllHelpPages_SectionOrder(t *testing.T) {
 		{"login", loginHelp, true},
 		{"logout", logoutHelp, false},
 		{"proxy", proxyHelp, false},
-		{"skill", skillHelp, true},
 		{"completion", completionHelp, true},
 	}
 	for _, p := range pages {
@@ -238,11 +236,11 @@ func TestWriteHelpPage_CoversAllCommands(t *testing.T) {
 }
 
 // TestHelpPages_MapMatchesExpectedCommands pins the D1 single-source
-// property: the lookup index must cover exactly the ten cmd-owned pages —
+// property: the lookup index must cover exactly the cmd-owned pages —
 // no less (a page added without joining the map would be unreachable via
 // `civ help <name>`) and no more (upgrade stays out; main special-cases it).
 func TestHelpPages_MapMatchesExpectedCommands(t *testing.T) {
-	want := []string{"compare", "completion", "login", "logout", "proxy", "recipe", "resolve", "search", "show", "skill", "sync", "tags", "vet"}
+	want := []string{"compare", "completion", "login", "logout", "proxy", "recipe", "resolve", "search", "show", "sync", "tags", "vet"}
 	got := slices.Sorted(maps.Keys(helpPages))
 	if !slices.Equal(got, want) {
 		t.Errorf("helpPages keys = %v, want exactly %v", got, want)
