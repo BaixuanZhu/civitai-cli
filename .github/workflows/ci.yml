@@ -63,3 +63,57 @@ jobs:
       - name: Run online smoke against live Civitai
         shell: bash
         run: bash scripts/integration-test.sh
+
+  # Permanent cross-platform guard: every supported GOOS/GOARCH must compile
+  # and vet cleanly (vet also type-checks the test files), so a Windows-only
+  # regression fails the PR instead of surfacing at release time. CGO stays
+  # off (zero-dependency contract) so no C toolchain is needed per target.
+  cross-build:
+    name: Cross-build (${{ matrix.goos }}/${{ matrix.goarch }})
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: '0'
+    strategy:
+      matrix:
+        goos: [windows, linux, darwin]
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          # go.mod pins the exact toolchain (reproducible builds)
+          go-version-file: go.mod
+          cache: true
+      - name: go build
+        run: GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build ./...
+      - name: go vet
+        run: GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go vet ./...
+
+  # Runs the unit suite on real unix kernels: vet proves the tests compile,
+  # only a native run proves they pass (path separators, TempDir assumptions,
+  # file modes). CIV_TEST_REGISTRY is never set here, so the registry-gated
+  # tests keep skipping exactly as they do on a developer machine.
+  test-unix:
+    name: Unit tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          # go.mod pins the exact toolchain (reproducible builds)
+          go-version-file: go.mod
+          cache: true
+      - name: go test
+        run: go test ./...
+      # Hermetic install.sh harness (packaging layer): fake civ fixtures via
+      # scripts/zipfile served through CIV_INSTALLER_MIRROR -- no network, no
+      # real HOME, no business-code build. Wired here by the parent so the
+      # script has an explicit CI owner in both unix legs. shellcheck is
+      # preinstalled on both runner images and lints install.sh on every PR.
+      - name: install.sh shellcheck + hermetic harness
+        run: |
+          shellcheck install.sh
+          sh scripts/test-install-sh.sh

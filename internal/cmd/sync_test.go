@@ -28,15 +28,30 @@ const syncVersionBody = `{"id":555,"modelId":777,"name":"v1","baseModel":"SD 1.5
 	`"files":[{"name":"m.safetensors","primary":true,"pickleScanResult":"Success","virusScanResult":"Success","hashes":{"SHA256":"X"}}]}`
 
 // setCacheDir points os.UserCacheDir at dir so the hash cache is isolated
-// and controllable across runs. Windows uses %LocalAppData%; Unix
-// $XDG_CACHE_HOME.
+// and controllable across runs. Windows uses %LocalAppData%; linux
+// $XDG_CACHE_HOME; darwin IGNORES XDG and derives the dir from
+// $HOME/Library/Caches, so HOME is pointed at the scratch dir too (XDG still
+// wins on linux).
 func setCacheDir(t *testing.T, dir string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Setenv("LocalAppData", dir)
 	} else {
 		t.Setenv("XDG_CACHE_HOME", dir)
+		t.Setenv("HOME", dir)
 	}
+}
+
+// syncCacheFile returns the on-disk hash-cache location expected under the
+// scratch dir set by setCacheDir (hashcache store: UserCacheDir/civ/cache/
+// hashes.json). Under the helper's env that dir is $XDG_CACHE_HOME (=dir) on
+// linux, while darwin ignores XDG and derives $HOME/Library/Caches
+// (HOME=dir).
+func syncCacheFile(dir string) string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(dir, "Library", "Caches", "civ", "cache", "hashes.json")
+	}
+	return filepath.Join(dir, "civ", "cache", "hashes.json")
 }
 
 func hashOf(content string) string {
@@ -273,7 +288,7 @@ func TestSync_CacheHitSecondRun(t *testing.T) {
 		t.Fatalf("first run must hash all 3 files, got %d", calls.Load())
 	}
 	// The cache file must be persisted after phase 1.
-	cacheFile := filepath.Join(cacheDir, "civ", "cache", "hashes.json")
+	cacheFile := syncCacheFile(cacheDir)
 	if _, err := os.Stat(cacheFile); err != nil {
 		t.Fatalf("cache file must exist after first run: %v", err)
 	}
@@ -309,7 +324,7 @@ func TestSync_CIV_NO_CACHE_Bypass(t *testing.T) {
 	if calls.Load() != 4 {
 		t.Errorf("CIV_NO_CACHE must recompute every run (2+2), got %d", calls.Load())
 	}
-	cacheFile := filepath.Join(cacheDir, "civ", "cache", "hashes.json")
+	cacheFile := syncCacheFile(cacheDir)
 	if _, err := os.Stat(cacheFile); !os.IsNotExist(err) {
 		t.Errorf("CIV_NO_CACHE must not write a cache file, stat err = %v", err)
 	}
@@ -551,7 +566,7 @@ func TestSync_CancelSavesHashes(t *testing.T) {
 		t.Fatalf("cancellation must yield NetworkError (exit 2), got %v", err)
 	}
 	// Already-computed hashes must still be persisted for the rerun.
-	cacheFile := filepath.Join(cacheDir, "civ", "cache", "hashes.json")
+	cacheFile := syncCacheFile(cacheDir)
 	b, readErr := os.ReadFile(cacheFile)
 	if readErr != nil {
 		t.Fatalf("cache must be saved even on cancel: %v", readErr)

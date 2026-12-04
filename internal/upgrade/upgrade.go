@@ -2,7 +2,9 @@
 // the `civ upgrade` subcommand).
 //
 // Mechanism: call the GitHub API /repos/{owner}/{repo}/releases/latest for the
-// latest release, compare tag_name against the current version, download the
+// latest release (CIV_UPGRADE_PRERELEASE opts into the prerelease-inclusive
+// list endpoint instead — see fetchLatestRelease), compare tag_name against
+// the current version, download the
 // agreed asset (zip containing a single exe), verify SHA256 (checksums.txt),
 // then extract and replace the current exe.
 // Windows cannot overwrite a running exe but can rename it: old exe -> .bak,
@@ -11,8 +13,10 @@
 //
 // Deployment notes (when publishing a release):
 //   - tags use the v0.1.0 format
-//   - upload asset: civitai-cli-windows-amd64.zip (zip contains a single civ.exe)
-//   - upload checksums.txt (sha256sum format, shared by upgrade and install.ps1)
+//   - upload one asset per platform: civitai-cli-{goos}-{goarch}.zip (zip
+//     contains a single civ binary: civ.exe on Windows, civ elsewhere)
+//   - upload checksums.txt (sha256sum format, shared by upgrade, install.ps1,
+//     and install.sh)
 package upgrade
 
 import (
@@ -39,8 +43,8 @@ import (
 // githubRepo is the GitHub repository publishing civitai-cli (owner/repo format).
 const githubRepo = "BaixuanZhu/civitai-cli"
 
-// exeName is the agreed executable file name inside the zip (matches BINARY in the Makefile).
-const exeName = "civ.exe"
+// exeName (the agreed executable file name inside the zip) lives in the
+// exe_windows.go / exe_other.go pair: "civ.exe" on Windows, "civ" elsewhere.
 
 // downloadClient is the single HTTP client for all upgrade traffic — the
 // GitHub API release check (fetchLatestRelease) and the release asset
@@ -49,6 +53,12 @@ const exeName = "civ.exe"
 // starts each run as nil (environment proxies apply via http.DefaultTransport)
 // unless applyProxy installs a flag- or github-slot-derived transport.
 var downloadClient = &http.Client{Timeout: 0}
+
+// apiBaseURL is the GitHub REST API root that release discovery
+// (fetchLatestRelease) resolves releases from — a package var with the same
+// test-seam idiom as downloadClient, so offline tests can point discovery at
+// an httptest server. Production code never reassigns it.
+var apiBaseURL = "https://api.github.com"
 
 // githubRelease mirrors the GitHub API releases/latest response (only the needed fields).
 type githubRelease struct {
@@ -130,8 +140,9 @@ What it does:
   (a local build newer than the release is never downgraded), downloads
   the platform zip asset, verifies its SHA256 against the release's
   checksums.txt (releases without one skip the check with a warning),
-  then extracts civ.exe and swaps it in. Windows cannot overwrite a
-  running exe, so the old exe is first renamed to civ.exe.bak; the .bak
+  then extracts the platform binary (civ.exe on Windows, civ elsewhere)
+  and swaps it in. A running binary cannot be overwritten on Windows,
+  so the old binary is first renamed to a .bak beside it; the .bak
   is deleted immediately on success, or on the next startup if the old
   process still holds it.
 
@@ -156,6 +167,13 @@ Output:
   Human-readable progress lines on stdout; --json does not apply (upgrade
   bypasses the global flag runner, so there is no machine-output form).
 
+Environment:
+  CIV_UPGRADE_PRERELEASE  non-empty includes GitHub prereleases in the
+    release check, following the rc rehearsal channel (default: full
+    releases only, via /releases/latest). Rehearsal tags publish as
+    prereleases so stable users never see them; set this only to track
+    an rc.
+
 Proxy:
   Connects to GitHub directly by default. The civ proxy slot
   (civ proxy set) is intentionally NOT consulted — GitHub rate-limits
@@ -177,7 +195,11 @@ func Run(args []string) {
 		app.Fail(err)
 	}
 
-	fmt.Printf("Checking the latest release of %s...\n", githubRepo)
+	if prereleaseChannelEnabled() {
+		fmt.Printf("Checking the latest release of %s (prereleases included)...\n", githubRepo)
+	} else {
+		fmt.Printf("Checking the latest release of %s...\n", githubRepo)
+	}
 	rel, err := fetchLatestRelease()
 	if err != nil {
 		app.Fail(fmt.Errorf("failed to check for updates: %w", err))
@@ -269,11 +291,31 @@ func Run(args []string) {
 	fmt.Println("   The new version takes effect on next launch.")
 }
 
-// fetchLatestRelease calls the GitHub API for the latest release. It rides
-// downloadClient (not http.DefaultClient) so the run's resolved proxy applies
-// to this call too and upgrade traffic stays on one client.
+// fetchLatestRelease resolves the release `civ upgrade` would move to. It
+// rides downloadClient (not http.DefaultClient) so the run's resolved proxy
+// applies to this call too and upgrade traffic stays on one client.
+//
+// Default path: GET /repos/{repo}/releases/latest, which GitHub answers with
+// the newest FULL release only — prereleases and drafts are invisible there,
+// so stable users never see an rc.
+//
+// Opt-in path (CIV_UPGRADE_PRERELEASE non-empty): GET
+// /repos/{repo}/releases?per_page=1, the newest-first list endpoint, which
+// DOES include prereleases (unauthenticated requests never see drafts). WHY
+// this exists: rc rehearsals publish as GitHub prereleases precisely so
+// /releases/latest — and therefore every stable user's default discovery —
+// keeps naming the last stable; this opt-in lets the release workflow's
+// install-upgrade-smoke (and adventurous users) follow the rc channel
+// without any post-rehearsal cleanup.
+//
+// Caveat for the opt-in channel: compareVersions counts non-numeric suffix
+// segments numerically, so "0.0.1-rc.1" ranks ABOVE "0.0.1" (the rc suffix
+// adds a segment where semver would rank the prerelease BELOW the release).
+// That inversion is acceptable here: the opt-in exists to track an rc
+// channel whose tags move forward, and stable users never enable it.
 func fetchLatestRelease() (*githubRelease, error) {
-	u := fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", githubRepo)
+	prereleases := prereleaseChannelEnabled()
+	u := releaseDiscoveryURL(apiBaseURL, githubRepo, prereleases)
 	req, err := http.NewRequest(http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -290,12 +332,43 @@ func fetchLatestRelease() (*githubRelease, error) {
 		return nil, fmt.Errorf("GitHub API returned %d", resp.StatusCode)
 	}
 
-	var rel githubRelease
 	body, _ := io.ReadAll(resp.Body)
+	if prereleases {
+		// The list endpoint answers newest-first; the first entry is the
+		// release to upgrade to.
+		var releases []githubRelease
+		if err := json.Unmarshal(body, &releases); err != nil {
+			return nil, fmt.Errorf("failed to parse the GitHub response: %w", err)
+		}
+		if len(releases) == 0 {
+			return nil, fmt.Errorf("the repository has no published releases")
+		}
+		return &releases[0], nil
+	}
+
+	var rel githubRelease
 	if err := json.Unmarshal(body, &rel); err != nil {
 		return nil, fmt.Errorf("failed to parse the GitHub response: %w", err)
 	}
 	return &rel, nil
+}
+
+// prereleaseChannelEnabled reports whether CIV_UPGRADE_PRERELEASE opts this
+// run into prerelease-aware discovery (non-empty = include prereleases,
+// matching the project's other CIV_* switches such as CIV_NO_CACHE).
+func prereleaseChannelEnabled() bool {
+	return os.Getenv("CIV_UPGRADE_PRERELEASE") != ""
+}
+
+// releaseDiscoveryURL builds the GitHub API URL for release discovery:
+// the single-object /releases/latest endpoint by default, or the
+// newest-first /releases?per_page=1 list endpoint when prereleases are
+// included. Pure function, for table-driven tests.
+func releaseDiscoveryURL(base, repo string, includePrereleases bool) string {
+	if includePrereleases {
+		return fmt.Sprintf("%s/repos/%s/releases?per_page=1", base, repo)
+	}
+	return fmt.Sprintf("%s/repos/%s/releases/latest", base, repo)
 }
 
 // downloadFile downloads url to dest, retrying up to retries times on failure (linear backoff).
@@ -425,6 +498,12 @@ func extractSingleExe(zipPath, dir string) (string, error) {
 		}
 		rc.Close()
 		out.Close()
+		// The rename swap preserves the temp file's mode, so the replacement
+		// must be made executable here (0755 on unix, a no-op on Windows).
+		if err := prepareExtracted(out.Name()); err != nil {
+			os.Remove(out.Name())
+			return "", fmt.Errorf("failed to mark the extracted exe as executable: %w", err)
+		}
 		return out.Name(), nil
 	}
 	return "", fmt.Errorf("zip does not contain %s", exeName)
@@ -589,7 +668,8 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// CleanupStaleBak removes a leftover civ.exe.bak.
+// CleanupStaleBak removes a leftover .bak from the last upgrade (civ.exe.bak
+// on Windows, civ.bak on unix).
 //
 // replaceSelf renames the old exe to .bak during an upgrade and deletes it
 // immediately on success; but while the old exe is still running the delete

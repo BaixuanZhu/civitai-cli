@@ -194,7 +194,7 @@ func TestExtractSingleExe(t *testing.T) {
 	zipPath := writeTestZip(t, dir, map[string]string{
 		"readme.txt":      "hi",
 		"civitai-cli/bin": "skip", // directory prefix should still match by base name
-		"civ.exe":         "PAYLOAD",
+		exeName:           "PAYLOAD",
 	})
 
 	out, err := extractSingleExe(zipPath, dir)
@@ -206,6 +206,46 @@ func TestExtractSingleExe(t *testing.T) {
 	got, err := os.ReadFile(out)
 	if err != nil || string(got) != "PAYLOAD" {
 		t.Errorf("extracted content = %q (err: %v), want \"PAYLOAD\"", got, err)
+	}
+}
+
+// TestExeName_MatchesPlatform pins the exe_windows.go / exe_other.go pair:
+// the agreed archive entry is "civ.exe" on Windows and "civ" on every other
+// GOOS (task 12-04-unix-portability-ci-guard C1-R3).
+func TestExeName_MatchesPlatform(t *testing.T) {
+	want := "civ"
+	if runtime.GOOS == "windows" {
+		want = "civ.exe"
+	}
+	if exeName != want {
+		t.Errorf("exeName = %q on %s, want %q", exeName, runtime.GOOS, want)
+	}
+}
+
+// TestExtractSingleExe_SelectsPlatformExeName proves archive-entry selection:
+// a zip carrying BOTH names with distinct payloads must yield the one exeName
+// declares for this platform, so a unix upgrade never extracts a civ.exe and
+// a Windows upgrade never extracts a civ.
+func TestExtractSingleExe_SelectsPlatformExeName(t *testing.T) {
+	dir := t.TempDir()
+	zipPath := writeTestZip(t, dir, map[string]string{
+		"civ":     "UNIX-PAYLOAD",
+		"civ.exe": "WINDOWS-PAYLOAD",
+	})
+
+	out, err := extractSingleExe(zipPath, dir)
+	if err != nil {
+		t.Fatalf("extractSingleExe failed: %v", err)
+	}
+	defer os.Remove(out)
+
+	want := "UNIX-PAYLOAD"
+	if runtime.GOOS == "windows" {
+		want = "WINDOWS-PAYLOAD"
+	}
+	got, err := os.ReadFile(out)
+	if err != nil || string(got) != want {
+		t.Errorf("extracted content = %q (err: %v), want %q on %s", got, err, want, runtime.GOOS)
 	}
 }
 
@@ -255,16 +295,196 @@ func TestDownloadOnce_Non200(t *testing.T) {
 	}
 }
 
+// isolateAPIBaseURL points apiBaseURL at the test server and restores the
+// production default afterwards, so discovery tests never leak state into
+// each other (same idiom as isolateDownloadClient).
+func isolateAPIBaseURL(t *testing.T, base string) {
+	t.Helper()
+	old := apiBaseURL
+	apiBaseURL = base
+	t.Cleanup(func() { apiBaseURL = old })
+}
+
+// TestReleaseDiscoveryURL pins the URL construction for both discovery
+// modes: the single-object /releases/latest endpoint by default, the
+// newest-first /releases?per_page=1 list endpoint when prereleases are
+// included.
+func TestReleaseDiscoveryURL(t *testing.T) {
+	tests := []struct {
+		name               string
+		includePrereleases bool
+		want               string
+	}{
+		{"default latest", false, "https://api.github.com/repos/o/r/releases/latest"},
+		{"prerelease list", true, "https://api.github.com/repos/o/r/releases?per_page=1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := releaseDiscoveryURL("https://api.github.com", "o/r", tt.includePrereleases); got != tt.want {
+				t.Errorf("releaseDiscoveryURL = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestFetchLatestRelease_DefaultPath pins the default (stable) discovery
+// contract: with CIV_UPGRADE_PRERELEASE unset, discovery requests
+// /releases/latest and NEVER touches the prerelease-inclusive list endpoint,
+// so stable users cannot see an rc rehearsal.
+func TestFetchLatestRelease_DefaultPath(t *testing.T) {
+	t.Setenv("CIV_UPGRADE_PRERELEASE", "") // guard against a polluted environment
+	isolateDownloadClient(t)
+
+	latestPath := "/repos/" + githubRepo + "/releases/latest"
+	var paths []string
+	var gotUA, gotAccept string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if r.URL.Path != latestPath {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		gotUA = r.Header.Get("User-Agent")
+		gotAccept = r.Header.Get("Accept")
+		w.Write([]byte(`{"tag_name":"v9.9.9","name":"stable","html_url":"https://example.com","assets":[]}`))
+	}))
+	defer srv.Close()
+	isolateAPIBaseURL(t, srv.URL)
+
+	rel, err := fetchLatestRelease()
+	if err != nil {
+		t.Fatalf("fetchLatestRelease: %v", err)
+	}
+	if rel.TagName != "v9.9.9" {
+		t.Errorf("TagName = %q, want %q", rel.TagName, "v9.9.9")
+	}
+	if len(paths) != 1 || paths[0] != latestPath {
+		t.Errorf("requested paths = %v, want exactly [%s] (the list endpoint must NOT be hit)", paths, latestPath)
+	}
+	if !strings.HasPrefix(gotUA, "civ/") {
+		t.Errorf("User-Agent = %q, want civ/* prefix", gotUA)
+	}
+	if gotAccept != "application/vnd.github+json" {
+		t.Errorf("Accept = %q, want application/vnd.github+json", gotAccept)
+	}
+}
+
+// TestFetchLatestRelease_PrereleaseOptIn (CIV_UPGRADE_PRERELEASE non-empty):
+// discovery switches to the newest-first list endpoint with per_page=1 and
+// picks the FIRST entry even when the list holds more.
+func TestFetchLatestRelease_PrereleaseOptIn(t *testing.T) {
+	t.Setenv("CIV_UPGRADE_PRERELEASE", "1")
+	isolateDownloadClient(t)
+
+	listPath := "/repos/" + githubRepo + "/releases"
+	var paths []string
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if r.URL.Path != listPath {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		gotQuery = r.URL.RawQuery
+		w.Write([]byte(`[{"tag_name":"v0.0.1-rc.1"},{"tag_name":"v0.7.0"}]`))
+	}))
+	defer srv.Close()
+	isolateAPIBaseURL(t, srv.URL)
+
+	rel, err := fetchLatestRelease()
+	if err != nil {
+		t.Fatalf("fetchLatestRelease: %v", err)
+	}
+	if rel.TagName != "v0.0.1-rc.1" {
+		t.Errorf("TagName = %q, want the FIRST list entry %q", rel.TagName, "v0.0.1-rc.1")
+	}
+	if len(paths) != 1 || paths[0] != listPath {
+		t.Errorf("requested paths = %v, want exactly [%s]", paths, listPath)
+	}
+	if gotQuery != "per_page=1" {
+		t.Errorf("query = %q, want per_page=1", gotQuery)
+	}
+}
+
+// TestFetchLatestRelease_PrereleaseEmptyList: an empty release list is a
+// clear error, not a zero-value release (expected-failure coverage).
+func TestFetchLatestRelease_PrereleaseEmptyList(t *testing.T) {
+	t.Setenv("CIV_UPGRADE_PRERELEASE", "1")
+	isolateDownloadClient(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+	isolateAPIBaseURL(t, srv.URL)
+
+	_, err := fetchLatestRelease()
+	if err == nil || !strings.Contains(err.Error(), "no published releases") {
+		t.Fatalf("expected a clear empty-list error, got: %v", err)
+	}
+}
+
+// TestFetchLatestRelease_MalformedJSON: an undecodable body is an error on
+// both discovery paths (expected-failure coverage).
+func TestFetchLatestRelease_MalformedJSON(t *testing.T) {
+	tests := []struct {
+		name        string
+		prereleases string
+		body        string
+	}{
+		{"default object path", "", `{not json`},
+		{"prerelease list path", "1", `[{not json`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("CIV_UPGRADE_PRERELEASE", tt.prereleases)
+			isolateDownloadClient(t)
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(tt.body))
+			}))
+			defer srv.Close()
+			isolateAPIBaseURL(t, srv.URL)
+
+			_, err := fetchLatestRelease()
+			if err == nil || !strings.Contains(err.Error(), "failed to parse") {
+				t.Fatalf("expected a parse error, got: %v", err)
+			}
+		})
+	}
+}
+
+// TestFetchLatestRelease_Non200: a non-200 discovery response is an error
+// naming the status (expected-failure coverage).
+func TestFetchLatestRelease_Non200(t *testing.T) {
+	t.Setenv("CIV_UPGRADE_PRERELEASE", "")
+	isolateDownloadClient(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	isolateAPIBaseURL(t, srv.URL)
+
+	_, err := fetchLatestRelease()
+	if err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("expected a 403 error, got: %v", err)
+	}
+}
+
 // setConfigDir points os.UserConfigDir at dir for the duration of the test so
 // applyProxy reads a config file the test controls, never a real user
-// profile. Windows resolves the config dir from %AppData%; Unix from
-// $XDG_CONFIG_HOME (mirrors internal/config's isolation helper).
+// profile. Windows resolves the config dir from %AppData%; linux from
+// $XDG_CONFIG_HOME; darwin IGNORES XDG and derives the dir from
+// $HOME/Library/Application Support, so HOME is pointed at the scratch dir
+// too (XDG still wins on linux — mirrors internal/config's isolation helper).
 func setConfigDir(t *testing.T, dir string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Setenv("AppData", dir)
 	} else {
 		t.Setenv("XDG_CONFIG_HOME", dir)
+		t.Setenv("HOME", dir)
 	}
 }
 
@@ -476,6 +696,7 @@ func TestHelp(t *testing.T) {
 		"0 success",
 		"intentionally NOT consulted",
 		"civ proxy set --github <url>",
+		"CIV_UPGRADE_PRERELEASE",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("upgrade help page missing %q", want)

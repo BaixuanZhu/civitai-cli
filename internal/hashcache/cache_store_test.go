@@ -15,15 +15,30 @@ import (
 )
 
 // setCacheDir points os.UserCacheDir at dir for the test so Load/Save never
-// touch a real user cache. Windows resolves it from %LocalAppData%; Unix
-// from $XDG_CACHE_HOME.
+// touch a real user cache. Windows resolves it from %LocalAppData%; linux
+// from $XDG_CACHE_HOME; darwin IGNORES XDG and derives it from
+// $HOME/Library/Caches, so HOME is pointed at the scratch dir too (XDG still
+// wins on linux).
 func setCacheDir(t *testing.T, dir string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Setenv("LocalAppData", dir)
 	} else {
 		t.Setenv("XDG_CACHE_HOME", dir)
+		t.Setenv("HOME", dir)
 	}
+}
+
+// cacheFilePath returns the on-disk cache location expected under the
+// scratch dir set by setCacheDir (store.go: UserCacheDir/civ/cache/
+// hashes.json). Under the helper's env that dir is $XDG_CACHE_HOME (=dir) on
+// linux, while darwin ignores XDG and derives $HOME/Library/Caches
+// (HOME=dir).
+func cacheFilePath(dir string) string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(dir, "Library", "Caches", "civ", "cache", "hashes.json")
+	}
+	return filepath.Join(dir, "civ", "cache", "hashes.json")
 }
 
 // newTestCache builds an in-memory cache backed by a temp-dir path (no env
@@ -143,7 +158,7 @@ func TestCache_SaveLoadRoundTrip(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 	// The cache file must exist at the documented path; no temp leftovers.
-	cacheFile := filepath.Join(dir, "civ", "cache", "hashes.json")
+	cacheFile := cacheFilePath(dir)
 	if _, err := os.Stat(cacheFile); err != nil {
 		t.Fatalf("cache file must exist after Save: %v", err)
 	}
@@ -171,7 +186,7 @@ func TestCache_SaveLoadRoundTrip(t *testing.T) {
 func TestCache_SaveOnlyWhenDirty(t *testing.T) {
 	dir := t.TempDir()
 	setCacheDir(t, dir)
-	cacheFile := filepath.Join(dir, "civ", "cache", "hashes.json")
+	cacheFile := cacheFilePath(dir)
 
 	// A fresh Load of a missing file is clean: Save must not create it.
 	c := Load()
@@ -196,7 +211,7 @@ func TestCache_SaveOnlyWhenDirty(t *testing.T) {
 func TestCache_CorruptDegrades(t *testing.T) {
 	dir := t.TempDir()
 	setCacheDir(t, dir)
-	cacheFile := filepath.Join(dir, "civ", "cache", "hashes.json")
+	cacheFile := cacheFilePath(dir)
 	if err := os.MkdirAll(filepath.Dir(cacheFile), 0o700); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}

@@ -4,7 +4,8 @@
 # ---- Variables ----
 BINARY  := civ
 # PRODUCT prefixes the release artifacts (zip / setup exe), distinct from
-# BINARY (the exe inside them): civitai-cli-windows-<arch>.zip contains civ.exe.
+# BINARY (the exe inside them): civitai-cli-<goos>-<goarch>.zip contains one
+# civ binary (civ.exe on Windows, civ elsewhere).
 PRODUCT := civitai-cli
 # Version: prefers git describe (tag or commit); falls back to the default.
 # Injected via ldflags into internal/app.Version at build time; no version
@@ -17,10 +18,16 @@ endif
 DIST   := dist
 GOOS   ?= windows
 # Target arch: defaults to the host (go env GOARCH); cross-compile ARM64 with
-# make build GOARCH=arm64. Artifacts are stored per-arch (dist/<arch>/civ.exe)
-# so dual-arch builds don't clobber each other.
+# make build GOARCH=arm64.
 GOARCH ?= $(shell go env GOARCH)
-TARGET := $(DIST)/$(GOARCH)/$(BINARY).exe
+# Executable suffix per platform: .exe on Windows, empty elsewhere.
+BIN_EXT := $(if $(filter windows,$(GOOS)),.exe,)
+# Per-platform output dir. Windows keeps the historical dist/<arch> layout --
+# that exact path is a contract with the NSIS installer and verify-repro --
+# while unix targets use dist/<goos>-<goarch> so multi-platform builds never
+# clobber each other.
+DIST_DIR := $(if $(filter windows,$(GOOS)),$(DIST)/$(GOARCH),$(DIST)/$(GOOS)-$(GOARCH))
+TARGET := $(DIST_DIR)/$(BINARY)$(BIN_EXT)
 
 # Reproducible-build flags: no CGO, trimmed paths, no VCS stamping; the version
 # is injected explicitly so builds carry the git-describe stamp. CGO_ENABLED=0
@@ -39,7 +46,7 @@ BUILD_FLAGS := -trimpath -buildvcs=false
 # convention).
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --pretty=%ct 2>/dev/null || echo 946684800)
 
-.PHONY: help build build-dist test test-race vet fmt tidy run clean zip installer installer-only release dist-all integration
+.PHONY: help build build-dist test test-race vet fmt tidy run clean zip zips-unix installer installer-only release dist-all integration
 
 help:
 	@echo "civitai-cli build targets:"
@@ -52,6 +59,7 @@ help:
 	@echo "  tidy           go mod tidy"
 	@echo "  run            build then run: make run ARGS='search anima'"
 	@echo "  zip            deterministic zip of the already-built exe (no rebuild)"
+	@echo "  zips-unix      build+zip all four unix targets (linux/darwin x amd64/arm64)"
 	@echo "  installer      build NSIS setup exe -> $(DIST)/$(PRODUCT)-windows-<arch>-setup.exe"
 	@echo "  installer-only package setup exe from the already-built exe (no rebuild)"
 	@echo "  release        build portable zip + checksums.txt -> $(DIST)/"
@@ -61,12 +69,12 @@ help:
 
 # ---- Build (dev: bootstrap off, no user PATH pollution) ----
 build:
-	@mkdir -p $(DIST)/$(GOARCH)
+	@mkdir -p $(DIST_DIR)
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(BUILD_FLAGS) -ldflags "$(LDFLAGS_DEV)" -o $(TARGET) .
 
-# ---- Build (release flavor: bootstrap on, for release packaging and install.ps1) ----
+# ---- Build (release flavor: bootstrap on, for release packaging and the installers) ----
 build-dist:
-	@mkdir -p $(DIST)/$(GOARCH)
+	@mkdir -p $(DIST_DIR)
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o $(TARGET) .
 
 test:
@@ -91,13 +99,30 @@ clean:
 	rm -rf $(DIST)
 
 # ---- Deterministic zip of the already-built exe (no rebuild) ----
-# Packages the existing dist/<arch>/civ.exe via scripts/zipfile, which pins
+# Packages the existing $(TARGET) via scripts/zipfile, which pins
 # every entry header field instead of Compress-Archive's local-time timestamps.
+# Archive entries stay mode 0644 on purpose (deterministic bytes): consumers
+# own the executable bit -- install.sh installs -m 0755 and `civ upgrade`
+# chmods after extraction.
 # The packager itself must run on the HOST arch: command-line make variables
 # (GOARCH=arm64) are exported to recipes, which would cross-compile `go run`
 # too and break on the runner (env -u strips them so go falls back to host defaults).
 zip:
-	@env -u GOOS -u GOARCH go run ./scripts/zipfile -out $(DIST)/$(PRODUCT)-windows-$(GOARCH).zip -epoch $(SOURCE_DATE_EPOCH) $(TARGET)
+	@env -u GOOS -u GOARCH go run ./scripts/zipfile -out $(DIST)/$(PRODUCT)-$(GOOS)-$(GOARCH).zip -epoch $(SOURCE_DATE_EPOCH) $(TARGET)
+
+# ---- One-shot: build + zip the four unix release archives ----
+# Each target builds into its own dist/<goos>-<goarch>/ dir, so the loop never
+# clobbers; the zip name resolves to $(PRODUCT)-<goos>-<goarch>.zip, matching
+# what internal/upgrade's expectedAssetName and install.sh request per
+# platform. Windows is deliberately excluded: its flow (build-dist x2 +
+# installer-only x2 + zip x2) is driven step-by-step by the release workflow.
+zips-unix:
+	@for goos in linux darwin; do \
+		for goarch in amd64 arm64; do \
+			$(MAKE) build-dist GOOS=$$goos GOARCH=$$goarch || exit 1; \
+			$(MAKE) zip GOOS=$$goos GOARCH=$$goarch || exit 1; \
+		done; \
+	done
 
 # ---- For releases: portable zip + checksums.txt ----
 # checksums.txt uses GNU coreutils sha256sum format; file names carry no path

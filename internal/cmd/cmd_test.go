@@ -75,8 +75,11 @@ func newTestEnv(t *testing.T, handler http.HandlerFunc) *testEnv {
 
 // isolateConfigDir points os.UserConfigDir at a fresh empty temp dir so
 // token resolution and login/logout never touch a real user profile.
-// Windows resolves the config dir from %AppData%; Unix from
-// $XDG_CONFIG_HOME. It returns the dir for tests that inspect the file.
+// Windows resolves the config dir from %AppData%; linux from
+// $XDG_CONFIG_HOME; darwin IGNORES XDG and derives the dir from
+// $HOME/Library/Application Support, so HOME is pointed at the scratch dir
+// too (XDG still wins on linux). It returns the dir for tests that inspect
+// the file.
 func isolateConfigDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -84,6 +87,7 @@ func isolateConfigDir(t *testing.T) string {
 		t.Setenv("AppData", dir)
 	} else {
 		t.Setenv("XDG_CONFIG_HOME", dir)
+		t.Setenv("HOME", dir)
 	}
 	return dir
 }

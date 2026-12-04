@@ -12,13 +12,16 @@ import (
 
 // setConfigDir points os.UserConfigDir at dir for the duration of the test
 // so config reads/writes never touch a real user profile. Windows resolves
-// the config dir from %AppData%; Unix from $XDG_CONFIG_HOME.
+// the config dir from %AppData%; linux from $XDG_CONFIG_HOME; darwin IGNORES
+// XDG and derives the dir from $HOME/Library/Application Support, so HOME is
+// pointed at the scratch dir too (XDG still wins on linux).
 func setConfigDir(t *testing.T, dir string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Setenv("AppData", dir)
 	} else {
 		t.Setenv("XDG_CONFIG_HOME", dir)
+		t.Setenv("HOME", dir)
 	}
 }
 
@@ -39,7 +42,14 @@ func captureLog(t *testing.T, fn func()) string {
 func TestPath(t *testing.T) {
 	dir := t.TempDir()
 	setConfigDir(t, dir)
+	// Path joins "civ/config.json" onto os.UserConfigDir (config.go). Under
+	// the helper's env that dir is $XDG_CONFIG_HOME (=dir) on linux, while
+	// darwin ignores XDG and derives $HOME/Library/Application Support
+	// (HOME=dir).
 	want := filepath.Join(dir, "civ", "config.json")
+	if runtime.GOOS == "darwin" {
+		want = filepath.Join(dir, "Library", "Application Support", "civ", "config.json")
+	}
 	if got := Path(); got != want {
 		t.Errorf("Path() = %q, want %q", got, want)
 	}

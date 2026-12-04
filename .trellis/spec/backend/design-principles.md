@@ -96,6 +96,22 @@ These package-level vars are the *only* sanctioned mutable package state.
 Do not add another global; add (or extend) a seam, injection point, or option
 instead.
 
+### The packaging boundary (distribution seam)
+
+Distribution/packaging is a separate layer that never imports business code:
+Makefile packaging targets, `install.ps1`/`install.sh`, `installer/`,
+`scripts/zipfile`, the workflows, and docs. Business code (`internal/`) knows
+only the single seam contract — `civitai-cli-{goos}-{goarch}.zip` holding one
+platform executable (`civ.exe` on Windows, `civ` elsewhere) plus
+`checksums.txt` — single-sourced in `upgrade.expectedAssetName` and the
+`exeName` platform pair. Platform portability inside `internal/` follows the
+`_windows.go`/`_other.go` build-tag pair pattern (no-op stubs off Windows:
+`env`, `longpath`, bootstrap's `bootstrapSupported` gate); no packaging
+logic, channel knowledge, or install-time behavior beyond no-op stubs may
+enter `internal/`. Adding a platform = one CI/release matrix entry (plus one
+stub pair only for a new OS family); the full checklist lives in
+`docs/distribution-playbook.md`.
+
 ### Interactive terminal UI (menus)
 
 **What**: TTY-only prompts (arrow-key menus) live in `internal/console` — a

@@ -9,6 +9,48 @@ Release notes are extracted from the `## [x.y.z]` section matching the tag (see
 when tagging. The `## [x.y.z]` heading format is a machine contract for that
 awk extraction — do not change it casually.
 
+## [0.8.0] - Unreleased
+
+### Added
+
+- macOS and Linux support. Releases now publish six deterministic archives —
+  `civitai-cli-{windows,linux,darwin}-{amd64,arm64}.zip` — plus `install.sh`
+  for one-line Unix installs:
+  `curl -fsSL https://raw.githubusercontent.com/BaixuanZhu/civitai-cli/main/install.sh | sh`
+  detects the platform via `uname`, verifies the download against
+  `checksums.txt` (failing closed on a mismatch), and installs `civ`
+  mode-0755 into `~/.local/bin` (`CIV_INSTALL_DIR` overrides, `CIV_VERSION`
+  pins a release, `CIV_INSTALLER_MIRROR` mirrors downloads — same semantics
+  as install.ps1). When the prefix is not on PATH the script prints the
+  exact export line for your shell but never edits profiles.
+- `civ upgrade` on macOS and Linux: the self-updater extracts the
+  platform-correct archive entry (`civ`, not `civ.exe`), marks the
+  replacement executable before swapping it in, and keeps the same `.bak`
+  rollback and startup cleanup as Windows. Verified end-to-end on CI runners
+  against the real published release (a disposable `0.0.0` build upgrades to
+  the latest tag).
+- `CIV_UPGRADE_PRERELEASE`: opt-in rc channel for `civ upgrade`. When
+  non-empty, release discovery lists GitHub releases including prereleases
+  (newest first) instead of only the latest stable, so rc builds become
+  visible to the release pipeline's install/upgrade smoke and to users who
+  explicitly opt in. Default behavior is unchanged — stable users never see
+  prereleases.
+- Cross-platform CI guard: a six-target cross-compile build+vet matrix
+  (windows/linux/darwin x amd64/arm64) and `go test ./...` on Ubuntu and
+  macOS run on every push/PR, so Unix breakage fails before release.
+- Release integrity now covers every platform uniformly: one `checksums.txt`
+  over all eight binary assets (six zips + two Windows setup executables),
+  keyless build-provenance attestations for those same eight binaries, and
+  `verify-repro` rebuilding and hash-comparing all six zips.
+
+### Changed
+
+- Off Windows, PATH self-registration (bootstrap) is compiled out:
+  `BootstrapEnabled()` is always false and `civ unbootstrap` prints a
+  one-line "nothing to do on this platform" note to stderr and exits 0. On
+  Unix, PATH setup belongs to `install.sh` and your shell profile — never
+  the binary.
+
 ## [0.7.0] - 2026-12-04
 
 ### Added

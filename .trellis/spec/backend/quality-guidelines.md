@@ -10,8 +10,11 @@ The project is **standard-library-only**, **all-English**, **offline-testable**,
 and **reproducibly buildable**. These are hard contracts inherited from the
 reference project (`danbooru-tag-mcp`) and pinned in design.md D1/D7/D9. CI
 (`.github/workflows/ci.yml`) runs `go vet`, `go test`, `go test -race`, and
-`go build` on every push/PR; the release workflow gates on a green suite before
-publishing.
+`go build` on every push/PR; a six-target cross-compile matrix
+(windows/linux/darwin x amd64/arm64) plus `go test ./...` on Ubuntu and
+macOS guard cross-platform breakage — the permanent guard for the historical
+"Linux cross-compile broken" class. The release workflow gates on a green
+suite before publishing.
 
 ---
 
@@ -117,6 +120,14 @@ publishing.
   check phase verifies script-to-surface parity. Offline-assertable cases
   (usage errors, local file effects) always run; live-API cases share the
   script's existing network preconditions.
+- **Cross-platform gate**: the CI cross-build matrix compiles AND vets every
+  target with both `GOOS` and `GOARCH` set on each command — setting only
+  `GOOS` would silently re-vet the host architecture on the ARM legs. The
+  hermetic `scripts/test-install-sh.sh` harness (fake `civ` shell fixtures
+  packaged via `scripts/zipfile`, served through `CIV_INSTALLER_MIRROR`,
+  isolated HOME/env) runs in both unix CI legs: no network, no real HOME,
+  and no business-code build dependency, so it can never mask a Go-tree
+  breakage or be masked by one.
 - **Gate**: `go vet ./... && go test ./... && go test -race ./...` must be green
   before commit/release.
 

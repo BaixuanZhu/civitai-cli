@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"log"
 	"strings"
 	"testing"
 )
@@ -122,5 +124,64 @@ func TestUsageSectionsPreserved(t *testing.T) {
 			t.Errorf("section %q appears out of order", marker)
 		}
 		last = idx
+	}
+}
+
+// TestRunUnbootstrap_OffWindowsNote pins the off-Windows contract (task
+// 12-04-unix-portability-ci-guard): with PATH self-registration unsupported,
+// the hook prints the one-line note to stderr, never invokes the removal
+// function, and exits 0. The platform gate is injected, so this runs on any
+// host without a real unix run.
+func TestRunUnbootstrap_OffWindowsNote(t *testing.T) {
+	var buf bytes.Buffer
+	removed := false
+	code := runUnbootstrap(false, func() error {
+		removed = true
+		return nil
+	}, &buf)
+
+	if code != 0 {
+		t.Errorf("runUnbootstrap off Windows = exit %d, want 0", code)
+	}
+	if removed {
+		t.Error("the removal function must not run when the platform is unsupported")
+	}
+	want := "civ: nothing to do on this platform (PATH self-registration is Windows-only)\n"
+	if got := buf.String(); got != want {
+		t.Errorf("stderr note = %q, want %q", got, want)
+	}
+}
+
+// TestRunUnbootstrap_Supported pins the Windows path: removal runs, success
+// exits 0 silently, and a removal failure warns on the standard logger and
+// exits 1. The removal function is injected, so the registry stays untouched.
+func TestRunUnbootstrap_Supported(t *testing.T) {
+	var buf bytes.Buffer
+	called := false
+	code := runUnbootstrap(true, func() error {
+		called = true
+		return nil
+	}, &buf)
+	if code != 0 || !called {
+		t.Errorf("supported success: exit %d, removal called %v; want 0, true", code, called)
+	}
+	if buf.Len() != 0 {
+		t.Errorf("supported success must be silent on stderr, got %q", buf.String())
+	}
+
+	// The failure branch warns through the standard logger (as before); capture
+	// it the way the upgrade tests do.
+	var logBuf bytes.Buffer
+	oldOut, oldFlags := log.Writer(), log.Flags()
+	log.SetOutput(&logBuf)
+	log.SetFlags(0)
+	t.Cleanup(func() { log.SetOutput(oldOut); log.SetFlags(oldFlags) })
+
+	code = runUnbootstrap(true, func() error { return errors.New("boom") }, &buf)
+	if code != 1 {
+		t.Errorf("supported failure = exit %d, want 1", code)
+	}
+	if !strings.Contains(logBuf.String(), "[WARN] PATH removal failed: boom") {
+		t.Errorf("expected a [WARN] PATH removal failure line, got log %q", logBuf.String())
 	}
 }

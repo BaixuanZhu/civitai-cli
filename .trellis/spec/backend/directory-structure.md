@@ -23,11 +23,13 @@ civitai-cli/
 ├── go.mod                  # module civitai-cli; go 1.27; toolchain go1.27.3; ZERO require
 ├── main.go                 # dispatch (switch os.Args[1]) + startup maintenance only
 ├── skill_distribution_test.go # guards the on-disk skill distribution (frontmatter/links/identity; no embed)
-├── Makefile                # build/test/release targets (see README "Building from source")
+├── Makefile                # build/test/release targets, all six GOOS/GOARCH zip targets (see README "Building from source")
 ├── install.ps1             # one-line PowerShell installer (ASCII, no BOM)
+├── install.sh              # one-line POSIX sh installer for macOS/Linux (checksum-verified, ~/.local/bin)
 ├── installer/civitai-cli.nsi   # per-user NSIS setup wizard (no UAC)
 ├── scripts/zipfile/        # deterministic zip packager (main.go + main_test.go)
 ├── scripts/integration-test.sh # live-API smoke (real exe; CI weekly/manual + make integration)
+├── scripts/test-install-sh.sh  # hermetic install.sh harness (fake civ fixtures; unix CI legs)
 ├── .github/workflows/{ci,release}.yml
 ├── .gitattributes          # * text=auto eol=lf; exe/zip binary; journal merge=union
 ├── CHANGELOG.md            # Keep-a-Changelog; "## [x.y.z]" heading is the release awk contract
@@ -35,12 +37,14 @@ civitai-cli/
 ├── skills/civitai-cli/     # external Agent Skills package (SKILL.md + references/);
 │                           #   installed via `npx skills`, never embedded in the binary
 ├── docs/plan.md            # migrated Chinese planning doc + implementation-status header
+├── docs/distribution-playbook.md # packaging-layer contract + add-a-platform checklist
 ├── LICENSE                 # MIT, Copyright (c) 2026 BaixuanZhu
 ├── internal/
 │   ├── app/                # leaf infra: Version, Fail, UserAgent, leveled logger, Bootstrap gate
 │   │   ├── app.go          #   Version var, Fail(err), UserAgent()
 │   │   ├── log.go          #   SetVerbose/Verbose, Infof/Debugf/Warnf (atomic gate)
-│   │   └── bootstrap.go    #   Bootstrap var, BootstrapEnabled() (env/ldflags/Temp decision)
+│   │   ├── bootstrap.go    #   Bootstrap var, BootstrapEnabled() (bootstrapSupported/env/ldflags/Temp decision)
+│   │   └── longpath_windows.go longpath_other.go # longPathName + bootstrapSupported const pair
 │   ├── api/                # the ONLY outbound choke point + tolerant types + error classes
 │   │   ├── client.go       #   Client.Get, retry loop, concurrency gate, functional options
 │   │   ├── errors.go       #   ApiError/UnauthorizedError/NotFoundError/NetworkError + classify
@@ -75,10 +79,12 @@ civitai-cli/
 │   ├── report/             # leaf: rendering primitives
 │   │   ├── table.go json.go format.go
 │   │   └── width_windows.go width_other.go  # console width (syscall / fallback 80)
-│   ├── env/                # Windows-only leaf: user PATH via registry syscall
-│   │   └── path_windows.go #   EnsureUserPath/Persist (HKCU\Environment + WM_SETTINGCHANGE)
+│   ├── env/                # user PATH leaf; real writes are Windows-only
+│   │   ├── path_windows.go #   EnsureUserPath/Persist (HKCU\Environment + WM_SETTINGCHANGE)
+│   │   └── path_other.go   #   no-op stubs (off Windows, PATH setup belongs to installer/shell profile)
 │   ├── upgrade/            # self-update from GitHub Releases
-│   │   └── upgrade.go      #   Run, compareVersions, parseChecksum, replaceExeAt, CleanupStaleBak
+│   │   ├── upgrade.go      #   Run, compareVersions, parseChecksum, replaceExeAt, CleanupStaleBak
+│   │   └── exe_windows.go exe_other.go # exeName (civ.exe/civ) + prepareExtracted (0755 off Windows)
 │   └── testutil/           # shared test helpers (no production import)
 └── testdata/               # verbatim live fixtures + probes/ + FIXTURES.md manifest
 ```
@@ -118,9 +124,11 @@ main.go (dispatch + global-flag assembly + startup maintenance)
   (`NewTransport`) using only stdlib `net/http` + `net/url` — zero internal
   imports — so `api`, `cmd`, `config`, and `upgrade` reuse it without cycles;
   `config.Proxy` / `config.ResolveProxy` mirror the token field/resolver.
-  `env` is Windows-only
-  (`path_windows.go` suffix gates compilation) and uses hand-written `syscall`
-  (no `golang.org/x/sys`) to keep the zero-dependency contract.
+  `env`'s real PATH
+  writes are Windows-only (`path_windows.go` uses hand-written `syscall`, no
+  `golang.org/x/sys`, keeping the zero-dependency contract); `path_other.go`
+  no-op stubs keep unix builds compiling — off Windows, PATH setup belongs to
+  the installer/shell profile, never the binary.
 - `internal/upgrade` depends on `app`, `config`, and `proxy` — `Run` parses
   its own `--proxy` flag and resolves `--proxy` flag > saved github slot >
   env for its one shared download client via `proxy.NewTransport` (the

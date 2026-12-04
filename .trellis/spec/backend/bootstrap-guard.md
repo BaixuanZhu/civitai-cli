@@ -33,6 +33,7 @@ do not re-implement the path math.
 var Bootstrap = "on" // ldflags-injected; make build injects off
 
 func BootstrapEnabled() bool                                       // main's startup gate
+func BootstrapSupported() bool                                     // platform gate: true only on Windows
 func bootstrapEnabled(exe, noBootEnv string, dirs []string) bool   // pure
 func currentExe() string                                           // "" on lookup failure
 func currentVolatileDirs() []string                                // the only env-reading site
@@ -41,6 +42,10 @@ func goEnvFile() string
 func goEnvFileDirs(file string) (goCache, goTmpDir string)
 func exeInVolatileDir(exe string, dirs []string) bool              // package-private
 func isUnderDir(exe, dir string) bool
+
+// internal/app/longpath_windows.go / longpath_other.go (//go:build pair)
+const bootstrapSupported = true  // false in longpath_other.go; short-circuits BootstrapEnabled off Windows
+func longPathName(p string) string  // GetLongPathName on Windows; "" stub elsewhere
 ```
 
 ### 3. Contracts
@@ -119,23 +124,31 @@ check without inheriting the automatic switches.
 
 ### 6. Tests Required
 
-Unit (`internal/app/bootstrap_test.go`, pure/table-driven, zero registry
-contact, run locally):
+Unit (pure/table-driven, zero registry contact, run locally). The four
+Windows-path-semantics tables live in `internal/app/bootstrap_windows_test.go`
+(`//go:build windows`): `isUnderDir`'s `\` containment and `filepath.IsAbs`
+semantics only execute on Windows (production short-circuits via
+`bootstrapSupported` elsewhere), so the tables pin Windows behavior there;
+everything platform-neutral stays in `bootstrap_test.go`:
 
-- `TestIsUnderDir_Behavior`: case, both slash directions, trailing
+- `TestIsUnderDir_Behavior` (windows-tagged): case, both slash directions, trailing
   separator, the `Temp2` prefix trap (8.3 short/long-name expansion is
   `normalizePath`'s pre-existing job and is not re-tested here).
-- `TestExeInVolatileDir_Behavior`: hot-cache default root, custom GOCACHE,
+- `TestExeInVolatileDir_Behavior` (windows-tagged): hot-cache default root, custom GOCACHE,
   GOTMPDIR, install dir, `go\bin`, empty exe.
-- `TestBootstrapEnabled_Behavior`: the three switch layers × hot/cold/
+- `TestBootstrapEnabled_Behavior` (windows-tagged): the three switch layers × hot/cold/
   custom/persisted location scenarios, decision-order regression, the
   `go-build2` prefix trap.
-- `TestVolatileDirs_Behavior`: order, `off`, empty values, empty
+- `TestVolatileDirs_Behavior` (windows-tagged): order, `off`, empty values, empty
   UserCacheDir, relative-path expansion.
 - `TestGoEnvFileDirs_Behavior`: repeated keys, CRLF, comments/malformed/
   lowercase keys, verbatim values, missing file, `off`.
 - `TestCurrentVolatileDirs_Behavior`: env overrides file values,
   `GOENV=off`.
+- `TestBootstrapSupported_MatchesPlatform`: the compile-time const pair is
+  true exactly on Windows (runs on every host).
+- `longpath_other_test.go` (`!windows`-tagged): `BootstrapEnabled()` is
+  false by construction off Windows; the `longPathName` stub returns "".
 
 Integration (`scripts/integration-test.sh`, **gated on
 `CIV_TEST_REGISTRY=1`** plus `command -v go`; placed before the self-update

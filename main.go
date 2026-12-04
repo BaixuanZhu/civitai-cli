@@ -26,7 +26,8 @@ func main() {
 
 	// Silent startup maintenance: clean a .bak left by the last upgrade, and
 	// (release builds only) register the exe directory into the user PATH.
-	// Dev builds inject Bootstrap=off and CIV_NO_BOOTSTRAP disables it anywhere.
+	// Dev builds inject Bootstrap=off; CIV_NO_BOOTSTRAP disables it on Windows
+	// (the only platform where bootstrap exists — it is compiled out elsewhere).
 	// The bootstrap guard also skips volatile exe locations — the system Temp
 	// dir, GOTMPDIR, GOCACHE, the default go-build cache root, and dirs
 	// persisted via the go env file — since an ephemeral path in PATH is a
@@ -85,11 +86,10 @@ func main() {
 		cmd.Completion(os.Args[2:])
 	case "unbootstrap":
 		// Internal maintenance hook invoked by the uninstaller (not listed in
-		// usage): remove this exe's directory from the user PATH.
-		if err := env.RemoveUserPath(); err != nil {
-			log.Printf("[WARN] PATH removal failed: %v", err)
-			os.Exit(1)
-		}
+		// usage): remove this exe's directory from the user PATH. The platform
+		// gate and the removal function are passed explicitly so tests drive
+		// both branches without touching the registry.
+		os.Exit(runUnbootstrap(app.BootstrapSupported(), env.RemoveUserPath, os.Stderr))
 	case "version", "-v", "--version":
 		fmt.Println("civ", app.Version)
 	case "help", "-h", "--help":
@@ -121,6 +121,25 @@ func main() {
 		usage(os.Stderr)
 		os.Exit(1)
 	}
+}
+
+// runUnbootstrap executes the internal "unbootstrap" maintenance hook invoked
+// by the uninstaller: it removes this exe's directory from the user PATH so
+// uninstall leaves no dead entry. PATH self-registration is Windows-only — off
+// Windows the installer or the user's shell profile owns PATH — so an
+// unsupported platform prints a one-line note to stderr and exits 0. A
+// removal failure warns and exits 1; success is silent. Returns the exit
+// code; main supplies the platform gate and the removal function.
+func runUnbootstrap(supported bool, remove func() error, stderr io.Writer) int {
+	if !supported {
+		fmt.Fprintln(stderr, "civ: nothing to do on this platform (PATH self-registration is Windows-only)")
+		return 0
+	}
+	if err := remove(); err != nil {
+		log.Printf("[WARN] PATH removal failed: %v", err)
+		return 1
+	}
+	return 0
 }
 
 // isUpgradeHelpArg reports whether args is exactly one help token: the
@@ -197,9 +216,10 @@ Proxy:
   clear a slot, and bare civ proxy prints the status of both.
 
 Environment:
-  CIVITAI_API_KEY  API token (below --token, above the saved config)
-  CIV_NO_CACHE     Non-empty bypasses the sync hash cache (read and write)
-  CIV_NO_BOOTSTRAP Non-empty disables the startup PATH registration
+  CIVITAI_API_KEY        API token (below --token, above the saved config)
+  CIV_NO_CACHE           Non-empty bypasses the sync hash cache (read and write)
+  CIV_NO_BOOTSTRAP       Non-empty disables the startup PATH registration (Windows only)
+  CIV_UPGRADE_PRERELEASE Non-empty makes civ upgrade also consider GitHub prereleases
 
 Exit codes:
   0 success   1 usage error   2 network failure   3 hash not registered (vet)   4 token rejected   5 not ready (resolve)

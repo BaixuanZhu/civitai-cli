@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
 
 // Bootstrap controls whether startup performs the silent bootstrap
@@ -16,13 +15,27 @@ import (
 var Bootstrap = "on"
 
 // BootstrapEnabled reports whether this run should perform the startup
-// bootstrap (called from the main startup flow). The volatile directory set
+// bootstrap (called from the main startup flow). Off Windows it is false by
+// construction (bootstrapSupported): PATH self-registration is a
+// Windows-registry concept, and on other platforms the installer or the
+// user's shell profile owns PATH. On Windows the volatile directory set
 // covers the system Temp dir, GOTMPDIR, GOCACHE, the default build cache
 // root {os.UserCacheDir()}\go-build, and directories persisted through the
 // go env file (go env -w) — the three sources behind go run's cold-cache,
 // hot-cache, and persisted-config layouts.
 func BootstrapEnabled() bool {
+	if !bootstrapSupported {
+		return false
+	}
 	return bootstrapEnabled(currentExe(), os.Getenv("CIV_NO_BOOTSTRAP"), currentVolatileDirs())
+}
+
+// BootstrapSupported reports whether this platform supports PATH
+// self-registration at all (the startup bootstrap and the `civ unbootstrap`
+// reverse hook). main consults it to route unbootstrap to a "nothing to do"
+// note off Windows instead of a registry operation that does not exist.
+func BootstrapSupported() bool {
+	return bootstrapSupported
 }
 
 // bootstrapEnabled is the bootstrap decision logic. Any hit disables it:
@@ -199,27 +212,12 @@ func isUnderDir(exe, dir string) bool {
 
 // normalizePath normalizes a Windows path for comparison: best-effort 8.3
 // short-name expansion + Clean + lowercase. If expansion fails (path does not
-// exist), falls back to the Clean+lowercase original.
+// exist), falls back to the Clean+lowercase original. Only reached on
+// Windows: BootstrapEnabled short-circuits off Windows, and longPathName's
+// _other twin returns "" there.
 func normalizePath(p string) string {
 	if lp := longPathName(p); lp != "" {
 		p = lp
 	}
 	return strings.ToLower(filepath.Clean(p))
-}
-
-// longPathName calls Win32 GetLongPathName to expand 8.3 short names
-// (e.g. ZBXCOM~1 -> zbxComputer). os.TempDir() may return the short form while
-// os.Executable() returns the long form (or vice versa); comparing without
-// expansion mismatches. Returns "" on failure (path does not exist etc.).
-func longPathName(p string) string {
-	p16, err := syscall.UTF16PtrFromString(p)
-	if err != nil {
-		return ""
-	}
-	buf := make([]uint16, 4096)
-	n, err := syscall.GetLongPathName(p16, &buf[0], uint32(len(buf)))
-	if err != nil || n == 0 || int(n) > len(buf) {
-		return ""
-	}
-	return syscall.UTF16ToString(buf[:n])
 }

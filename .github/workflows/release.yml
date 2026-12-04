@@ -1,19 +1,39 @@
-# Build and publish on tag push (v0.1.0): produces the double-click NSIS
-# setup exes and portable zips for both architectures and publishes a GitHub
-# Release.
-# Artifacts (amd64 / arm64):
-#   civitai-cli-windows-<arch>-setup.exe   double-click installer (for new users)
-#   civitai-cli-windows-<arch>.zip         portable zip (fetched by `civ upgrade` self-update)
-#   checksums.txt                          sha256sum manifest shared by upgrade and install.ps1
-#   install.ps1                            one-line PowerShell installer (stable URL on main)
+# Build and publish on tag push: one tag produces every platform's
+# artifacts and publishes them as a single GitHub Release.
+#
+# Job graph (packaging layer only -- business code never enters here):
+#   build-windows          test gate + civ.exe x2 + NSIS setup x2 + zip x2
+#   build-unix (matrix)    linux/darwin x amd64/arm64 -> zip x4
+#   publish                one checksums.txt over all 8 binaries, keyless
+#                          attestation, GitHub Release (11 assets)
+#   verify-repro           rebuild all six zips on Linux, compare every hash
+#   install-upgrade-smoke  ubuntu + macOS: install the published tag via the
+#                          published install.sh, then upgrade a disposable
+#                          VERSION=0.0.0 binary to it through the real
+#                          GitHub release flow
+#
+# Prerelease rule (hyphen rule): a tag with a semver prerelease suffix
+# (v0.0.1-rc.1) publishes as a GitHub PRERELEASE, so /releases/latest keeps
+# naming the last stable -- default install feeds and stable users' `civ
+# upgrade` never see the rc, and no post-rehearsal cleanup is needed. A
+# plain tag publishes as a full release. The smoke's upgrade leg opts into
+# prerelease-aware discovery via CIV_UPGRADE_PRERELEASE=1.
+#
+# Assets (per release):
+#   civitai-cli-windows-<arch>-setup.exe   double-click installer (new users)
+#   civitai-cli-windows-<arch>.zip         portable zip (civ upgrade self-update)
+#   civitai-cli-<linux|darwin>-<arch>.zip  portable zips (install.sh / manual)
+#   checksums.txt                          sha256sum manifest over the 8 binaries,
+#                                          shared by upgrade, install.ps1, install.sh
+#   install.ps1 / install.sh               one-line installers (stable URLs on main)
 #
 # Release integrity = reproducible builds + SHA-256 (no Authenticode):
 # the exe and zips are byte-reproducible (pinned toolchain via go.mod,
 # CGO_ENABLED=0, -buildvcs=false, deterministic zipfile helper), keyless
 # GitHub attestations prove which workflow built each asset, and the
-# verify-repro job rebuilds the exe on Linux and compares it against the
-# published Windows-built asset. The NSIS setup exe is NOT byte-reproducible
-# (makensis embeds build metadata) -- it is covered by checksums + attestation.
+# verify-repro job rebuilds every zip on Linux and compares it against the
+# published asset. The NSIS setup exe is NOT byte-reproducible (makensis
+# embeds build metadata) -- it is covered by checksums + attestation.
 
 name: release
 
@@ -22,13 +42,15 @@ on:
     tags:
       - 'v*'
 
+# Least privilege: the default token is read-only. Only publish elevates
+# (contents: write to create the release, id-token + attestations for the
+# keyless provenance attestations); the build jobs need nothing beyond read,
+# and the verification jobs are explicitly read-only.
 permissions:
-  contents: write  # softprops/action-gh-release needs this to create the release and upload assets
-  id-token: write  # actions/attest-build-provenance needs this for keyless signing
-  attestations: write
+  contents: read
 
 jobs:
-  build-and-release:
+  build-windows:
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -99,17 +121,94 @@ jobs:
           make zip VERSION=${{ steps.ver.outputs.VERSION }} GOARCH=amd64
           make zip VERSION=${{ steps.ver.outputs.VERSION }} GOARCH=arm64
 
-      - name: Generate checksum
-        # GNU coreutils sha256sum format checksums.txt, shared by `civ upgrade`
-        # self-update and install.ps1 for download integrity verification.
-        # Both consumers match lines by bare file name and ignore the rest,
-        # so the setup exes can ride along in the same manifest.
-        shell: bash
+      - name: Upload Windows artifacts
+        # Handed to publish; the NSIS flow stays Windows-only, so these four
+        # files are the entire Windows contribution to the release.
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: |
+            dist/civitai-cli-windows-amd64.zip
+            dist/civitai-cli-windows-arm64.zip
+            dist/civitai-cli-windows-amd64-setup.exe
+            dist/civitai-cli-windows-arm64-setup.exe
+          if-no-files-found: error
+
+  build-unix:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goos: [linux, darwin]
+        goarch: [amd64, arm64]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          # Same pinned toolchain as the Windows leg: reproducibility is
+          # cross-platform, so every leg compiles with the identical gc
+          # patch release from go.mod.
+          go-version-file: go.mod
+          cache: true
+
+      - name: Derive version from tag
+        id: ver
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and package ${{ matrix.goos }}/${{ matrix.goarch }}
+        # Cross-compiles from ubuntu (CGO_ENABLED=0, so no per-OS toolchain
+        # is needed) into dist/<goos>-<goarch>/civ, then zips it
+        # deterministically as civitai-cli-<goos>-<goarch>.zip -- the exact
+        # asset name internal/upgrade and install.sh request per platform.
         run: |
-          cd dist
+          make build-dist VERSION=${{ steps.ver.outputs.VERSION }} GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }}
+          make zip VERSION=${{ steps.ver.outputs.VERSION }} GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }}
+
+      - name: Upload unix artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/civitai-cli-${{ matrix.goos }}-${{ matrix.goarch }}.zip
+          if-no-files-found: error
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: [build-windows, build-unix]
+    permissions:
+      contents: write  # softprops/action-gh-release needs this to create the release and upload assets
+      id-token: write  # actions/attest-build-provenance needs this for keyless signing
+      attestations: write
+    steps:
+      - name: Checkout
+        # Needed for CHANGELOG.md (release notes) and install.sh (release asset).
+        uses: actions/checkout@v7
+
+      - name: Download all build artifacts
+        # Every artifact holds uniquely-named files at its root, so merging
+        # them into one dist/ cannot clobber.
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        # GNU coreutils sha256sum format checksums.txt over all eight binary
+        # assets (six zips + two setup exes), shared by `civ upgrade`,
+        # install.ps1, and install.sh for download integrity verification.
+        # All three consumers match lines by bare file name and ignore the
+        # rest, so one manifest covers every platform and package form.
+        working-directory: dist
+        run: |
           sha256sum \
             civitai-cli-windows-amd64.zip \
             civitai-cli-windows-arm64.zip \
+            civitai-cli-linux-amd64.zip \
+            civitai-cli-linux-arm64.zip \
+            civitai-cli-darwin-amd64.zip \
+            civitai-cli-darwin-arm64.zip \
             civitai-cli-windows-amd64-setup.exe \
             civitai-cli-windows-arm64-setup.exe > checksums.txt
           echo "--- checksums.txt ---"
@@ -127,6 +226,10 @@ jobs:
             dist/civitai-cli-windows-arm64-setup.exe
             dist/civitai-cli-windows-amd64.zip
             dist/civitai-cli-windows-arm64.zip
+            dist/civitai-cli-linux-amd64.zip
+            dist/civitai-cli-linux-arm64.zip
+            dist/civitai-cli-darwin-amd64.zip
+            dist/civitai-cli-darwin-arm64.zip
 
       - name: Extract release notes from CHANGELOG.md
         # Pulls the section matching the current tag from CHANGELOG.md as the
@@ -167,8 +270,13 @@ jobs:
           fi
 
       - name: Create GitHub Release and upload assets
+        # Hyphen rule: a tag with a semver prerelease suffix (v0.0.1-rc.1)
+        # publishes as a GitHub prerelease, so /releases/latest keeps naming
+        # the last stable and stable users' `civ upgrade` never sees it; a
+        # plain tag publishes as a full release.
         uses: softprops/action-gh-release@v3
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
           body: ${{ env.RELEASE_BODY }}
           generate_release_notes: ${{ steps.notes.outputs.use_changelog != 'true' }}
           files: |
@@ -176,18 +284,23 @@ jobs:
             dist/civitai-cli-windows-arm64-setup.exe
             dist/civitai-cli-windows-amd64.zip
             dist/civitai-cli-windows-arm64.zip
+            dist/civitai-cli-linux-amd64.zip
+            dist/civitai-cli-linux-arm64.zip
+            dist/civitai-cli-darwin-amd64.zip
+            dist/civitai-cli-darwin-arm64.zip
             dist/checksums.txt
             install.ps1
+            install.sh
 
   verify-repro:
-    # Reproducibility proof: rebuild the portable exe from the tagged source
-    # on Linux (cross-compile, same pinned toolchain) and compare byte-for-
-    # byte with the published Windows-built asset. Equal hashes prove the
-    # release exe is exactly what the tagged source builds into -- no
+    # Reproducibility proof: rebuild all six portable targets from the tagged
+    # source on Linux (cross-compile, same pinned toolchain) and compare
+    # byte-for-byte with the published assets. Equal hashes prove each
+    # release binary is exactly what the tagged source builds into -- no
     # tampering after the build and no build-machine-specific bytes.
-    name: Verify reproducible build
+    name: Verify reproducible builds
     runs-on: ubuntu-latest
-    needs: build-and-release
+    needs: publish
     permissions:
       contents: read
     steps:
@@ -200,11 +313,15 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Rebuild from the tagged source (cross-compile)
+      - name: Rebuild all six zips from the tagged source (cross-compile)
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          make build-dist VERSION="$VERSION" GOARCH=amd64
-          make build-dist VERSION="$VERSION" GOARCH=arm64
+          for goos in windows linux darwin; do
+            for goarch in amd64 arm64; do
+              make build-dist VERSION="$VERSION" GOOS="$goos" GOARCH="$goarch"
+              make zip VERSION="$VERSION" GOOS="$goos" GOARCH="$goarch"
+            done
+          done
 
       - name: Download published zips and compare
         env:
@@ -212,19 +329,110 @@ jobs:
         run: |
           mkdir -p published
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --pattern 'civitai-cli-windows-*.zip' --dir published
+            --pattern 'civitai-cli-*.zip' --dir published
           status=0
           {
             echo "## Reproducibility check (Linux rebuild vs published asset)"
             echo ""
-            echo "| arch | local rebuild | published | verdict |"
+            echo "| target | local rebuild | published | verdict |"
             echo "|---|---|---|---|"
-            for arch in amd64 arm64; do
-              unzip -o -q "published/civitai-cli-windows-${arch}.zip" -d "published/${arch}"
-              local_hash=$(sha256sum "dist/${arch}/civ.exe" | cut -d' ' -f1)
-              pub_hash=$(sha256sum "published/${arch}/civ.exe" | cut -d' ' -f1)
+            for target in windows-amd64 windows-arm64 linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+              goos="${target%%-*}"
+              goarch="${target##*-}"
+              if [ "$goos" = windows ]; then
+                bin="civ.exe"; local_path="dist/${goarch}/civ.exe"
+              else
+                bin="civ"; local_path="dist/${goos}-${goarch}/civ"
+              fi
+              mkdir -p "published/x-$target"
+              unzip -o -q "published/civitai-cli-${target}.zip" -d "published/x-$target"
+              local_hash=$(sha256sum "$local_path" | cut -d' ' -f1)
+              pub_hash=$(sha256sum "published/x-$target/$bin" | cut -d' ' -f1)
               if [ "$local_hash" = "$pub_hash" ]; then verdict=match; else verdict=MISMATCH; status=1; fi
-              echo "| ${arch} | \`${local_hash}\` | \`${pub_hash}\` | ${verdict} |"
+              echo "| ${target} | \`${local_hash}\` | \`${pub_hash}\` | ${verdict} |"
             done
           } >> "$GITHUB_STEP_SUMMARY"
           exit $status
+
+  install-upgrade-smoke:
+    # Published-asset proof on real unix: install the current tag through the
+    # PUBLISHED install.sh into a scratch prefix, then replace a disposable
+    # same-source VERSION=0.0.0 binary via the real `civ upgrade` flow
+    # (download -> checksum -> extract -> executable swap). No previous unix
+    # release is needed, and every directory is scratch -- the upgraded
+    # binary is single-use and never touches a real HOME.
+    name: Install/upgrade smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    needs: publish
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Wait until the release for this tag is visible
+        # The upgrade leg below discovers this release through the GitHub
+        # API; poll the by-tag endpoint -- correct for prerelease and full
+        # releases alike, unlike /releases/latest which skips prereleases --
+        # with a bounded timeout so normal propagation delay does not become
+        # a flaky failure.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          deadline=$(( $(date +%s) + 300 ))
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq .tag_name 2>/dev/null || true)
+            if [ "$tag" = "$GITHUB_REF_NAME" ]; then
+              echo "release for $tag is visible"
+              exit 0
+            fi
+            echo "waiting for the release of $GITHUB_REF_NAME to become visible (currently: ${tag:-unavailable})"
+            sleep 10
+          done
+          echo "::error::timed out waiting for the release of $GITHUB_REF_NAME to become visible"
+          exit 1
+
+      - name: Install the published tag via the published install.sh
+        # CIV_VERSION pins the exact tag (no latest-redirect race); the
+        # installer under test is the asset attached to this very release.
+        run: |
+          prefix="$RUNNER_TEMP/civ-install"
+          home="$RUNNER_TEMP/civ-home-install"
+          mkdir -p "$prefix" "$home"
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/install.sh" -o "$RUNNER_TEMP/install.sh"
+          env -i HOME="$home" PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin \
+            CIV_NO_BOOTSTRAP=1 CIV_INSTALL_DIR="$prefix" \
+            CIV_VERSION="${GITHUB_REF_NAME#v}" \
+            sh "$RUNNER_TEMP/install.sh"
+          "$prefix/civ" version | tee "$RUNNER_TEMP/install-version.out"
+          grep -qF "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/install-version.out"
+
+      - name: Upgrade a disposable 0.0.0 binary to the published release
+        # Built from the same tagged source in a separate scratch dir; the
+        # real civ upgrade must replace it with the published binary, which
+        # then runs and reports the tag. Single-use by construction.
+        # CIV_UPGRADE_PRERELEASE=1: a rehearsal tag (v0.0.1-rc.1) publishes
+        # as a GitHub prerelease, so discovery must opt into the
+        # prerelease-inclusive list endpoint; stable users never set this.
+        run: |
+          goos=$(go env GOOS)
+          goarch=$(go env GOARCH)
+          make build-dist VERSION=0.0.0 GOOS="$goos" GOARCH="$goarch"
+          olddir="$RUNNER_TEMP/civ-old"
+          home="$RUNNER_TEMP/civ-home-old"
+          mkdir -p "$olddir" "$home"
+          cp "dist/${goos}-${goarch}/civ" "$olddir/civ"
+          env -i HOME="$home" PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin \
+            CIV_NO_BOOTSTRAP=1 CIV_UPGRADE_PRERELEASE=1 "$olddir/civ" upgrade
+          test -x "$olddir/civ"
+          "$olddir/civ" version | tee "$RUNNER_TEMP/upgrade-version.out"
+          grep -qF "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/upgrade-version.out"

@@ -4,7 +4,7 @@
 [![CI](https://github.com/BaixuanZhu/civitai-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/BaixuanZhu/civitai-cli/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/github/go-mod/go-version/BaixuanZhu/civitai-cli)](https://github.com/BaixuanZhu/civitai-cli/blob/main/go.mod)
 [![License: MIT](https://img.shields.io/github/license/BaixuanZhu/civitai-cli)](LICENSE)
-[![Platform: Windows amd64/arm64](https://img.shields.io/badge/platform-Windows%20amd64%20%7C%20arm64-blue)](#install)
+[![Platform: Windows, macOS, Linux (amd64/arm64)](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)](#install)
 
 A zero-dependency, single-file command-line tool for **finding**, **understanding**,
 and **vetting** [Civitai](https://civitai.com) models from the terminal.
@@ -26,12 +26,13 @@ and **vetting** [Civitai](https://civitai.com) models from the terminal.
 
 It is **anonymous by default** (the entire read surface needs no token), written
 in pure Go standard library (no third-party modules), and ships as one static
-`civ.exe` for Windows x64 and ARM64. An optional API token unlocks personal
-queries. It does **not** download models or images, upload, or bypass NSFW
-gating.
+binary for Windows, macOS, and Linux (x64 and ARM64). An optional API token
+unlocks personal queries. It does **not** download models or images, upload,
+or bypass NSFW gating.
 
-> Platform: v1 is Windows-only (amd64 + arm64). The binary name is `civ`; the
-> release artifacts are named `civitai-cli-windows-<arch>...`.
+> Platform: Windows, macOS, and Linux, each on amd64 + arm64. The binary name
+> is `civ` (`civ.exe` on Windows); the release artifacts are named
+> `civitai-cli-<os>-<arch>...`.
 
 ---
 
@@ -109,7 +110,7 @@ civ search anima --limit 5 --json | python -c "import json,sys; print(len(json.l
   SHA256 against `checksums.txt`, and swaps the binary via a same-volume `.bak`
   rename with rollback.
 - **Zero-dependency single file** — pure Go standard library, `CGO_ENABLED=0`,
-  one static `civ.exe`; no runtime, no installer required for the portable zip.
+  one static binary; no runtime, no installer required for the portable zip.
 - **Anonymous by default** — optional token via `--token`, `CIVITAI_API_KEY`,
   or `civ login`; stable exit codes and `--json` contracts for scripting.
 - **Blocked-network friendly** — route every outbound request through an
@@ -156,10 +157,10 @@ payload.
 
 ## Install
 
-Pick one of three options. All install per-user (no admin / UAC) and verify
-SHA-256 where a checksum manifest is available.
+Pick one of four options. All install per-user (no admin / UAC / sudo) and
+verify SHA-256 where a checksum manifest is available.
 
-### Option 1 — Setup wizard (NSIS, recommended for new users)
+### Option 1 — Setup wizard (NSIS, Windows, recommended for new users)
 
 1. Download `civitai-cli-windows-amd64-setup.exe` (or
    `civitai-cli-windows-arm64-setup.exe` on ARM64) from the
@@ -178,7 +179,7 @@ the config/token (`%APPDATA%\civ`).
 > The installer stub is x86 and runs under emulation on ARM64 Windows, while
 > dropping the native ARM64 `civ.exe`.
 
-### Option 2 — One-line PowerShell installer
+### Option 2 — One-line PowerShell installer (Windows)
 
 ```powershell
 iwr -useb https://raw.githubusercontent.com/BaixuanZhu/civitai-cli/main/install.ps1 | iex
@@ -206,18 +207,51 @@ run the script locally with a parameter:
 .\install.ps1 -InstallDir "D:\tools\civitai-cli"
 ```
 
-### Option 3 — Portable zip
+### Option 3 — One-line shell installer (macOS / Linux)
 
-1. Download `civitai-cli-windows-amd64.zip` (or
-   `civitai-cli-windows-arm64.zip`) from the
+```sh
+curl -fsSL https://raw.githubusercontent.com/BaixuanZhu/civitai-cli/main/install.sh | sh
+```
+
+This detects your OS and arch (`linux`/`darwin`, `amd64`/`arm64`), downloads
+the matching portable zip from the latest Release, verifies SHA-256 against
+`checksums.txt` (fail closed), and installs `civ` mode `0755` into
+`~/.local/bin`. If that directory is not on your `PATH`, the installer prints
+the exact line to add for your shell (it never edits profiles itself), and it
+finishes by running `civ version`.
+
+**Pin a version or change the install dir:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/BaixuanZhu/civitai-cli/main/install.sh | CIV_VERSION=0.7.0 sh
+curl -fsSL https://raw.githubusercontent.com/BaixuanZhu/civitai-cli/main/install.sh | CIV_INSTALL_DIR="$HOME/bin" sh
+```
+
+**Mirror / self-hosted source:** set `CIV_INSTALLER_MIRROR` to a download URL
+prefix (trailing slash optional), exactly like the PowerShell installer. The
+script also honors `HTTPS_PROXY` / `HTTP_PROXY` natively through curl.
+
+> **macOS Gatekeeper note:** binaries installed by this script (via curl)
+> carry no quarantine attribute, so Gatekeeper does not prompt. If you instead
+> download the zip with a browser, macOS may tag it — clear the attribute with
+> `xattr -d com.apple.quarantine civ` after extracting.
+
+### Option 4 — Portable zip (all platforms)
+
+1. Download `civitai-cli-<os>-<arch>.zip` (`windows` / `linux` / `darwin`,
+   `amd64` / `arm64`) from the
    [latest Release](https://github.com/BaixuanZhu/civitai-cli/releases/latest).
-   The zip contains a single `civ.exe`.
-2. Extract `civ.exe` to any directory.
-3. Run it once (`civ.exe version`) — release builds silently register their own
-   directory into the user `PATH` — or add the directory to `PATH` manually.
+   The zip contains a single `civ` binary (`civ.exe` on Windows).
+2. Extract it to any directory.
+3. Windows: run it once (`civ.exe version`) — release builds silently register
+   their own directory into the user `PATH` — or add the directory to `PATH`
+   manually. macOS / Linux: run `chmod +x civ` after extracting — the
+   deterministic zip intentionally stores entries as `0644`, so the executable
+   bit must be applied by hand — then add the directory to `PATH` (or use
+   Option 3, which does both for you).
 
 Verify the download against the release `checksums.txt` (GNU `sha256sum`
-format):
+format; on macOS use `shasum -a 256 -c`):
 
 ```bash
 sha256sum -c checksums.txt --ignore-missing
@@ -652,9 +686,11 @@ civ upgrade
 
 Checks the latest GitHub Release of `BaixuanZhu/civitai-cli`, compares versions
 (never downgrades a newer local build), downloads the matching
-`civitai-cli-windows-<arch>.zip`, verifies SHA256 against `checksums.txt`, and
+`civitai-cli-<os>-<arch>.zip`, verifies SHA256 against `checksums.txt`, and
 replaces the running exe via a `.bak` rename (with rollback on failure).
-Leftover `.bak` files are cleaned on every startup.
+Leftover `.bak` files are cleaned on every startup. GitHub prereleases (rc
+rehearsals) are excluded from discovery by default; set
+`CIV_UPGRADE_PRERELEASE` to follow the rc channel.
 
 ### Agent Skill (`civitai-cli`) — external installation
 
@@ -805,9 +841,12 @@ token you only see what your account settings allow.
 | `CIVITAI_API_KEY` | API token; below `--token`, above the saved config. |
 | `CIV_NO_BOOTSTRAP` | Non-empty disables the startup user-`PATH` registration (any build). |
 | `CIV_NO_CACHE` | Non-empty bypasses the `sync` hash cache entirely (read **and** write). Used by integration tests so cached responses cannot mask upstream API drift. |
+| `CIV_UPGRADE_PRERELEASE` | Non-empty makes `civ upgrade` also consider GitHub prereleases (the rc rehearsal channel); default is full releases only. |
 | `CIV_TEST_REGISTRY` | `=1` enables the gated registry round-trip test (`internal/env`). **CI isolated VM only — never set on a developer machine.** Daily `go test` skips it when unset. |
 | `CIV_TEST_SKILLS_NPM` | `=1` enables the integration script's external skill-install smoke (`npx skills@1.10.1` against this repo in isolated scratch dirs). Needs Node >=22.20.0 and npm/GitHub network access; never touches real user agent directories. |
-| `CIV_INSTALLER_MIRROR` | `install.ps1` download URL prefix override (trailing slash optional); defaults to the GitHub Release feed. |
+| `CIV_INSTALLER_MIRROR` | `install.ps1` / `install.sh` download URL prefix override (trailing slash optional); defaults to the GitHub Release feed. |
+| `CIV_VERSION` | `install.sh` only: release version to install (leading `v` optional); defaults to the latest release. |
+| `CIV_INSTALL_DIR` | `install.sh` only: install prefix; defaults to `$HOME/.local/bin`. |
 
 ---
 
@@ -857,7 +896,8 @@ make vet             # go vet ./...
 | `fmt` | `gofmt -w .`. |
 | `tidy` | `go mod tidy`. |
 | `run` | Build then run: `make run ARGS='search anima'`. |
-| `zip` | Deterministic zip of the already-built exe (no rebuild). |
+| `zip` | Deterministic zip of the already-built exe (no rebuild) → `dist/civitai-cli-<goos>-<goarch>.zip`. |
+| `zips-unix` | Build + zip all four unix targets (linux/darwin × amd64/arm64). |
 | `installer` | Build NSIS setup exe → `dist/civitai-cli-windows-<arch>-setup.exe`. |
 | `installer-only` | Package the setup exe from the already-built exe (no rebuild). |
 | `release` | Build portable zip + `checksums.txt` → `dist/`. |
@@ -868,8 +908,10 @@ make vet             # go vet ./...
 Build flags: `CGO_ENABLED=0`, `-trimpath`, `-buildvcs=false`, and
 `-ldflags "-s -w -X civitai-cli/internal/app.Version=<git describe>"`. Dev
 builds additionally inject `Bootstrap=off`. Cross-compile ARM64 with
-`make build GOARCH=arm64`; artifacts are stored per-arch (`dist/<arch>/civ.exe`)
-so dual-arch builds never clobber each other. The NSIS targets require
+`make build GOARCH=arm64`, or another platform with `make build-dist GOOS=linux
+GOARCH=amd64`; Windows artifacts are stored per-arch (`dist/<arch>/civ.exe`)
+and unix artifacts per platform (`dist/<goos>-<goarch>/civ`), so multi-platform
+builds never clobber each other. The NSIS targets are Windows-only and require
 `makensis` on `PATH` (`scoop install nsis` / `choco install nsis`).
 
 ---
@@ -885,9 +927,9 @@ attestation** (no Authenticode signing).
   commit time). The same source + toolchain builds byte-identical artifacts on
   any machine. `Compress-Archive` is deliberately avoided (local-time
   timestamps break reproducibility).
-- **`checksums.txt`:** GNU coreutils `sha256sum` manifest covering both zips and
-  both setup exes. Shared by `civ upgrade` and `install.ps1` (both match by bare
-  file name and tolerate the binary-mode `*` prefix).
+- **`checksums.txt`:** GNU coreutils `sha256sum` manifest covering all six zips
+  and both setup exes. Shared by `civ upgrade`, `install.ps1`, and `install.sh`
+  (all match by bare file name and tolerate the binary-mode `*` prefix).
 - **Attestation:** each release asset carries a keyless GitHub build-provenance
   attestation (sigstore, signed via the workflow's OIDC identity) proving which
   commit/workflow produced it. Verify locally:
@@ -896,10 +938,10 @@ attestation** (no Authenticode signing).
   gh attestation verify --repo BaixuanZhu/civitai-cli civitai-cli-windows-amd64.zip
   ```
 
-- **`verify-repro` CI job:** after publishing, a Linux runner cross-rebuilds the
-  exe from the tagged source and compares its SHA-256 byte-for-byte against the
-  published Windows-built asset (extracted from the zip). A mismatch fails the
-  job.
+- **`verify-repro` CI job:** after publishing, a Linux runner cross-rebuilds all
+  six portable targets from the tagged source and compares each SHA-256
+  byte-for-byte against the published asset (extracted from the zip). A
+  mismatch on any target fails the job.
 
 > The NSIS setup exe is **not** byte-reproducible (`makensis` embeds build
 > metadata); it is covered by `checksums.txt` + attestation instead. The
