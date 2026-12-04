@@ -13,7 +13,7 @@
 | # | Principle | In this codebase |
 |---|---|---|
 | P1 | **High cohesion** — one package, one job | `api` owns *all* outbound HTTP; `report` owns *all* rendering; `cmd` owns *all* flag/exit-code plumbing |
-| P2 | **Low coupling** — one-way dependencies, replaceable seams | `cmd -> api/resolver/compare/report/hashcache/config`; leaves (`app`, `env`, `skill`) import nothing sideways; tests swap seam vars |
+| P2 | **Low coupling** — one-way dependencies, replaceable seams | `cmd -> api/resolver/compare/report/hashcache/config`; leaves (`app`, `env`, `proxy`) import nothing sideways; tests swap seam vars |
 | P3 | **Extensible by recipe** — growth follows a fixed checklist | New subcommand / endpoint / option / format / machine schema each have a step list (below), so features never renegotiate the architecture |
 | P4 | **Maintainable by construction** — pure cores, stable contracts | `run*` functions return errors instead of exiting; exit codes 0–5 (5 is resolve's completed-not-ready verdict) and stdout-only-results are public contracts |
 
@@ -53,7 +53,7 @@ Command files mirror this: `internal/cmd/vet.go` is flag parsing + a pure
 ### One-way dependency rule
 
 ```
-main.go -> cmd -> {api, report, hashcache, config, skill} -> app (leaf)
+main.go -> cmd -> {api, report, hashcache, config} -> app (leaf)
 ```
 
 An import that points *upward* or *sideways* (e.g. `api` importing `report`)
@@ -73,8 +73,8 @@ and new code should prefer them in this order:
    (`api/client.go`). Options extend construction without breaking callers or
    growing parameter lists; see the recipe below.
 3. **Function values as the polymorphism seam** — `Option`, `exitMap`,
-   `hint`, `ConflictFunc` (skill install), and the `cmd` factory vars. This
-   is how tests substitute behavior without interfaces.
+   `hint`, and the `cmd` factory vars. This is how tests substitute
+   behavior without interfaces.
 4. **Small stdlib interfaces at the consumer** — `io.Writer` for output
    (`globals.out`). Declare a new interface only when a *real* second
    implementation exists; this codebase deliberately uses a replaceable
@@ -91,8 +91,6 @@ and new code should prefer them in this order:
 | `executeWithExitCode(exitMap, hint)` | `cmd/globals.go` | per-command exit semantics (vet's 3) |
 | `WithHTTPClient/WithBaseURL` | `api/client.go` | transport/base injection for tests |
 | nil `*hashcache.Cache` | `hashcache/store.go` | disabled cache: Get misses, Put/Save no-ops — a nil object pattern; the cmd layer passes nil for `CIV_NO_CACHE` |
-| `ConflictFunc` | `skill/install.go` | caller-supplied conflict resolution callback |
-| `var skillMenuSelectMulti` / `skillMenuSelectOne` / `skillStdinIsConsole` | `cmd/skill.go` | tests fake arrow-key menus or force the text-fallback path |
 
 These package-level vars are the *only* sanctioned mutable package state.
 Do not add another global; add (or extend) a seam, injection point, or option
@@ -104,8 +102,12 @@ instead.
 leaf package with zero `internal/` imports and hand-written kernel32
 syscalls, mirroring `internal/env`. Wording, option rows, and the
 menu-vs-fallback decision stay in the consuming command (consumer-side
-seam); `console` knows nothing about the domain. `civ skill` (2026-11-23)
-is the template.
+seam); `console` knows nothing about the domain. `console.IsTerminal` has
+live consumers (the `report` width probe, the `upgrade` progress gate); the
+SelectMulti/SelectOne menu machinery has had no production consumer since
+`civ skill` was removed (2026-12-04) — it stays tested and available for
+the next interactive command, with `civ skill` (2026-11-23) as the
+historical template.
 
 **Contract** (`internal/console/console.go`):
 
@@ -124,9 +126,10 @@ func IsTerminal(fd uintptr) bool
   table-tested offline; the syscall shell and read loop stay thin. Menu UI
   itself is manual-smoke territory (no TTY in CI).
 - Cancel/error matrix: Esc/q/Ctrl+C at a choice menu → the command's cancel
-  error (`skill: canceled by user`, exit 1); at the install-conflict menu →
-  the safe default (`skip`); a read error mid-menu clears the drawn frame
-  first so fallback prompts never print below a stale menu skeleton.
+  error (historical example: `skill: canceled by user`, exit 1); at a
+  destructive-choice menu → the safe default; a read error mid-menu clears
+  the drawn frame first so fallback prompts never print below a stale menu
+  skeleton.
 
 **Wrong**:
 ```go
@@ -138,7 +141,7 @@ if console.IsTerminal(os.Stdin.Fd()) { // injected *strings.Reader tests
 **Correct**:
 ```go
 // Type-assert *os.File first: an injected reader is never a console, even
-// when the test process itself has one (skillStdinIsConsole in skill.go).
+// when the test process itself has one.
 if f, ok := stdin.(*os.File); ok && console.IsTerminal(f.Fd()) {
     runMenus()
 }
@@ -193,6 +196,12 @@ Growth never renegotiates the architecture; it follows these checklists.
    use conservative identity/deduplication, and emit null on zero
    denominators. These are public contracts (the `communityStackSummary`
    pattern), not renderer choices.
+6. Whitespace is part of the contract too: default `--json` stays two-space
+   indented byte-for-byte, and `--json=compact` (an equals-only global flag
+   form, never a space-separated value) removes formatting whitespace via
+   `report.WriteJSON`/`WriteRawJSON` without touching values, key order,
+   number spellings, or string escapes — raw passthrough compacts with
+   `json.Compact`. Completions offer only the literal `--json=compact`.
 
 ### Command help pages
 

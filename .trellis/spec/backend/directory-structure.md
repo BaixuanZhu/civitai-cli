@@ -22,6 +22,7 @@ Design contract: `.trellis/tasks/archive/2026-11/11-22-civitai-cli-go/design.md`
 civitai-cli/
 ├── go.mod                  # module civitai-cli; go 1.27; toolchain go1.27.3; ZERO require
 ├── main.go                 # dispatch (switch os.Args[1]) + startup maintenance only
+├── skill_distribution_test.go # guards the on-disk skill distribution (frontmatter/links/identity; no embed)
 ├── Makefile                # build/test/release targets (see README "Building from source")
 ├── install.ps1             # one-line PowerShell installer (ASCII, no BOM)
 ├── installer/civitai-cli.nsi   # per-user NSIS setup wizard (no UAC)
@@ -31,6 +32,8 @@ civitai-cli/
 ├── .gitattributes          # * text=auto eol=lf; exe/zip binary; journal merge=union
 ├── CHANGELOG.md            # Keep-a-Changelog; "## [x.y.z]" heading is the release awk contract
 ├── README.md               # English user documentation
+├── skills/civitai-cli/     # external Agent Skills package (SKILL.md + references/);
+│                           #   installed via `npx skills`, never embedded in the binary
 ├── docs/plan.md            # migrated Chinese planning doc + implementation-status header
 ├── LICENSE                 # MIT, Copyright (c) 2026 BaixuanZhu
 ├── internal/
@@ -61,7 +64,7 @@ civitai-cli/
 │   │   │                   #   exitCodeFor, printErrorHint, permuteArgs, newAPIClient seam
 │   │   ├── help.go         #   per-command help pages: globalHelpBlock, writeCommandHelp,
 │   │   │                   #   isBareHelp (stdout + exit 0 for `civ <cmd> help` / -h)
-│   │   ├── search.go show.go recipe.go recipe_stack.go resolve.go compare.go vet.go vet_latest.go sync.go tags.go login.go prompts.go skill.go proxy.go
+│   │   ├── search.go show.go recipe.go recipe_stack.go resolve.go compare.go vet.go vet_latest.go sync.go tags.go login.go prompts.go proxy.go
 │   ├── config/             # leaf: token + scoped proxy persistence, priority resolution
 │   │   └── config.go       #   token + scoped proxy slots (proxy, githubProxy); Path/Load/Save/Delete, ResolveToken/ResolveProxy(ResolveGithubProxy)
 │   ├── proxy/              # leaf: outbound proxy validate/resolve/transport
@@ -76,11 +79,6 @@ civitai-cli/
 │   │   └── path_windows.go #   EnsureUserPath/Persist (HKCU\Environment + WM_SETTINGCHANGE)
 │   ├── upgrade/            # self-update from GitHub Releases
 │   │   └── upgrade.go      #   Run, compareVersions, parseChecksum, replaceExeAt, CleanupStaleBak
-│   ├── skill/              # leaf: bundled civ-prompt Skill (go:embed) + multi-platform install
-│   │   ├── embed.go        #   //go:embed assets/civ-prompt -> FS; SkillName const
-│   │   ├── skill.go        #   Platform/Scope, RootFor, DetectPlatforms, version render/extract
-│   │   ├── install.go      #   Install/Remove/Update, ConflictFunc, Result (pure file ops)
-│   │   └── assets/civ-prompt/  # SKILL.md (standard six fields) + references/ (embedded source)
 │   └── testutil/           # shared test helpers (no production import)
 └── testdata/               # verbatim live fixtures + probes/ + FIXTURES.md manifest
 ```
@@ -100,8 +98,7 @@ main.go (dispatch + global-flag assembly + startup maintenance)
        ├─ internal/report    (tabwriter / JSON / k-M / date / truncate / console width)
        ├─ internal/hashcache (ComputeSHA256 + Cache)
        ├─ internal/config    (token/proxy read/write + ResolveToken/ResolveProxy)
-       ├─ internal/proxy     (outbound proxy: Validate/Resolve/NewTransport)
-       └─ internal/skill     (bundled civ-prompt Skill: embed + install/remove/update)
+       └─ internal/proxy     (outbound proxy: Validate/Resolve/NewTransport)
   infrastructure: internal/app (leaf), internal/proxy (leaf), internal/env (leaf),
                   internal/upgrade (deps: app + config + proxy)
 ```
@@ -115,7 +112,7 @@ main.go (dispatch + global-flag assembly + startup maintenance)
   environment seams (lookups, stat, hash) and feeds compare snapshots decoded
   by `api`; neither package imports `cmd`, and `api` never imports them.
 - `internal/env`, `internal/report`, `internal/hashcache`, `internal/config`,
-  `internal/skill`, and `internal/proxy` are leaves (or depend only on other
+  and `internal/proxy` are leaves (or depend only on other
   leaves: `config` imports `app` + `proxy`). `proxy` owns outbound proxy
   validation (`Validate`), precedence (`Resolve`), and transport construction
   (`NewTransport`) using only stdlib `net/http` + `net/url` — zero internal
@@ -123,9 +120,7 @@ main.go (dispatch + global-flag assembly + startup maintenance)
   `config.Proxy` / `config.ResolveProxy` mirror the token field/resolver.
   `env` is Windows-only
   (`path_windows.go` suffix gates compilation) and uses hand-written `syscall`
-  (no `golang.org/x/sys`) to keep the zero-dependency contract. `skill` embeds
-  its `assets/civ-prompt` tree via `go:embed` and does pure file operations
-  (hand-written frontmatter version extraction, no YAML library).
+  (no `golang.org/x/sys`) to keep the zero-dependency contract.
 - `internal/upgrade` depends on `app`, `config`, and `proxy` — `Run` parses
   its own `--proxy` flag and resolves `--proxy` flag > saved github slot >
   env for its one shared download client via `proxy.NewTransport` (the
@@ -177,7 +172,7 @@ offline.
 | Cross-cutting infra | `internal/app` | leaf, no `internal/` imports |
 | Token / proxy persistence | `internal/config` | leaf (imports `app` + `proxy`); `Config.Proxy` + `ResolveProxy` mirror the token pattern; `cmd` calls `ResolveToken`/`ResolveProxy` at the seams |
 | Outbound proxy URL | `internal/proxy` | leaf, stdlib `net/http`+`net/url` only; owns `Validate`/`Resolve`/`NewTransport`; `api`/`upgrade` install transports via `NewTransport`, `cmd`/`config` resolve precedence via `Resolve` |
-| Bundled Skill management | `internal/skill` | leaf; `go:embed` source in `assets/`; pure file ops + `ConflictFunc` callback; `cmd/skill` owns interactive/flag UX |
+| Agent skill content | `skills/civitai-cli/` | standard Agent Skills layout (SKILL.md + references/), installed/updated externally via `npx skills`; never embedded in the binary; root `skill_distribution_test.go` guards frontmatter, links, and identity |
 | Command help page | `internal/cmd` | `<name>Help` const beside the command + `help` param on `execute*`; shared `globalHelpBlock` in `cmd/help.go` is the ONLY copy of global-flag rows; `upgrade` (outside `cmd`) exposes `upgrade.Help()` routed by `main.go` |
 
 ---
