@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Zero-dependency, all-English, expected-failure test coverage and reproducible-build contracts the generator and tests must satisfy"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "Where scripts/ tools and new top-level assets belong; naming and GoDoc conventions"}
+{"file": ".trellis/tasks/12-19-exe-icon/research/windows-resources.md", "reason": "Byte-level COFF / .rsrc / ICO / VERSIONINFO layouts and build-integration facts the generator implements"}
+{"file": ".trellis/tasks/12-19-exe-icon/research/icon-design.md", "reason": "Final artwork SVG sources, palette and the size-to-artwork frame table"}
