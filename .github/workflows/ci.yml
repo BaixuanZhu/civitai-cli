@@ -36,6 +36,28 @@ jobs:
         run: go test -race ./...
       - name: go build
         run: go build ./...
+      # Permanent resource guard: civ.exe must carry its own identity (icon
+      # group + VERSIONINFO) -- make build generates the .syso through
+      # scripts/rsrc and links it, so a silent generator or Makefile
+      # regression would otherwise ship a faceless exe with the placeholder
+      # description. No VI* directives on the installer, so the exe is the
+      # single source of the metadata.
+      - name: Windows resources guard (icon + version info)
+        shell: pwsh
+        run: |
+          make build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = (Resolve-Path dist\amd64\civ.exe).Path
+          $vi = (Get-Item $exe).VersionInfo
+          if ($vi.FileDescription -ne 'civitai-cli - Civitai CLI (search, inspect, vet models)') {
+            throw "FileDescription is '$($vi.FileDescription)'"
+          }
+          # pwsh 7 does not preload System.Drawing on every image; load it so
+          # the type resolves the same way as on Windows PowerShell 5.1.
+          Add-Type -AssemblyName System.Drawing
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
+          if ($null -eq $icon) { throw 'civ.exe has no associated icon' }
+          Write-Host "icon $($icon.Width)x$($icon.Height), FileVersion $($vi.FileVersion)"
 
   online-smoke:
     name: Online smoke (schedule + manual only)

@@ -19,7 +19,9 @@
 ;     ${APP_ARCH} build.
 ;
 ; Path note: NSIS resolves File paths relative to this script's directory
-; (installer/), so the built exe is referenced as "..\dist\<arch>\civ.exe".
+; (installer/), so the built exe is referenced as "..\dist\<arch>\civ.exe"
+; and the icon as "..\assets\icon\civ.ico" (the same frames that are
+; embedded into civ.exe at build time; regenerate with `make icon`).
 
 Unicode true
 ManifestDPIAware true
@@ -47,6 +49,10 @@ BrandingText "civitai-cli ${APP_VERSION}"
 
 ; ---------- MUI2 (modern UI) ----------
 !include "MUI2.nsh"
+; Setup / uninstaller icon: the multi-size .ico generated from the committed
+; frames by scripts/rsrc. Must be defined before the MUI_PAGE macros below.
+!define MUI_ICON "..\assets\icon\civ.ico"
+!define MUI_UNICON "..\assets\icon\civ.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_NOAUTOCLOSE
 !define MUI_UNFINISHPAGE_NOAUTOCLOSE

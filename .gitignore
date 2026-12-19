@@ -1,5 +1,9 @@
 # Build artifacts
 /dist/
+# Windows resource object, generated per build and deleted right after (Makefile)
+/rsrc_windows_*.syso
+# Dev-only icon renderer dependency (`make icon`); a build never needs it
+scripts/icon/node_modules/
 
 # Trellis session runtime state (per-developer, never committed)
 .trellis/.developer

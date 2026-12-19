@@ -40,13 +40,24 @@ LDFLAGS := -s -w -X civitai-cli/internal/app.Version=$(VERSION)
 LDFLAGS_DEV := $(LDFLAGS) -X civitai-cli/internal/app.Bootstrap=off
 BUILD_FLAGS := -trimpath -buildvcs=false
 
+# Windows resources (app icon group + VERSIONINFO) are generated at build
+# time from the committed icon frames: the fixed-file version and the
+# prerelease flag depend on VERSION, so a committed .syso would drift from
+# `civ version`. The object is named rsrc_windows_<arch>.syso on purpose --
+# the go tool links a .syso from the main package directory only for the
+# matching GOOS/GOARCH, and `make build` deletes it right after `go build`
+# so no stale object is picked up by a later plain `go build .`. Empty on
+# non-Windows targets: those builds stay byte-for-byte resource-less.
+RSRC := $(if $(filter windows,$(GOOS)),rsrc_windows_$(GOARCH).syso,)
+RSRC_GEN := env -u GOOS -u GOARCH go run ./scripts/rsrc -icons assets/icon/png -format syso -arch $(GOARCH) -version $(VERSION) -out $(RSRC)
+
 # SOURCE_DATE_EPOCH pins zip entry timestamps to the commit time (fixed fallback
 # outside git), so the same commit always zips to the same bytes on any machine
 # — the reproducibility contract. Export it to override (reproducible-builds.org
 # convention).
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --pretty=%ct 2>/dev/null || echo 946684800)
 
-.PHONY: help build build-dist test test-race vet fmt tidy run clean zip zips-unix installer installer-only release dist-all integration
+.PHONY: help build build-dist test test-race vet fmt tidy run clean zip zips-unix installer installer-only release dist-all integration icon
 
 help:
 	@echo "civitai-cli build targets:"
@@ -58,6 +69,7 @@ help:
 	@echo "  fmt            gofmt -w ."
 	@echo "  tidy           go mod tidy"
 	@echo "  run            build then run: make run ARGS='search anima'"
+	@echo "  icon           re-render the icon frames (needs Node) and regenerate assets/icon/civ.ico"
 	@echo "  zip            deterministic zip of the already-built exe (no rebuild)"
 	@echo "  zips-unix      build+zip all four unix targets (linux/darwin x amd64/arm64)"
 	@echo "  installer      build NSIS setup exe -> $(DIST)/$(PRODUCT)-windows-<arch>-setup.exe"
@@ -68,14 +80,31 @@ help:
 	@echo "  clean          remove $(DIST)/"
 
 # ---- Build (dev: bootstrap off, no user PATH pollution) ----
+# On Windows the resource object is generated first and removed again after
+# go build, also when go build fails (the `{ ...; exit $status; }` group
+# keeps the build's exit status). RSRC is empty elsewhere, so both $(if)
+# wrappers expand to nothing and the go build line runs exactly as before.
+# env -u is mandatory for the same reason as in `zip`: the generator must run
+# on the host, not be cross-compiled by an exported command-line GOARCH.
 build:
 	@mkdir -p $(DIST_DIR)
-	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(BUILD_FLAGS) -ldflags "$(LDFLAGS_DEV)" -o $(TARGET) .
+	$(if $(RSRC),$(RSRC_GEN) && {) CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(BUILD_FLAGS) -ldflags "$(LDFLAGS_DEV)" -o $(TARGET) . $(if $(RSRC),; status=$$?; rm -f $(RSRC); exit $$status; },)
 
 # ---- Build (release flavor: bootstrap on, for release packaging and the installers) ----
 build-dist:
 	@mkdir -p $(DIST_DIR)
-	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o $(TARGET) .
+	$(if $(RSRC),$(RSRC_GEN) && {) CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o $(TARGET) . $(if $(RSRC),; status=$$?; rm -f $(RSRC); exit $$status; },)
+
+# ---- Maintainer: re-render the icon frames and civ.ico (needs Node) ----
+# Run only after changing assets/icon/*.svg: it rewrites the committed PNG
+# frames with scripts/icon/render.mjs (@resvg/resvg-js, pinned in
+# scripts/icon/package-lock.json) and then rebuilds civ.ico through the same
+# generator the build uses, so the .ico and the frames cannot drift (the
+# staleness guard in scripts/rsrc/main_test.go compares them).
+icon:
+	npm --prefix scripts/icon ci
+	node scripts/icon/render.mjs
+	env -u GOOS -u GOARCH go run ./scripts/rsrc -icons assets/icon/png -format ico -out assets/icon/civ.ico
 
 test:
 	go test ./...

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- civ master mark: frames 32px and up. Small sizes use civ-small.svg. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#1C2340"/>
+      <stop offset="1" stop-color="#0B0F1F"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5AD8FF"/>
+      <stop offset="0.5" stop-color="#7A5CFF"/>
+      <stop offset="1" stop-color="#FF5F8F"/>
+    </linearGradient>
+  </defs>
+  <!-- dark glass tile: guarantees contrast on light and dark system themes -->
+  <rect x="16" y="16" width="224" height="224" rx="56" fill="url(#tile)"/>
+  <rect x="17" y="17" width="222" height="222" rx="55" fill="none" stroke="#fff" stroke-opacity="0.14" stroke-width="2"/>
+  <!-- c: an open ring in the Civitai-adjacent cyan-violet-pink spectrum -->
+  <path d="M150 82A62 62 0 1 0 150 174" fill="none" stroke="url(#ring)" stroke-width="26" stroke-linecap="round"/>
+  <!-- prompt chevron nested in the opening -->
+  <path d="M136 104 176 128 136 152" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

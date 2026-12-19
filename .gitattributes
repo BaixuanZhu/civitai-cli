@@ -18,6 +18,9 @@ LICENSE text eol=lf
 # Binary artifacts must never be touched by EOL conversion.
 *.exe binary
 *.zip binary
+# Committed icon assets: resvg output and the generated .ico
+*.png binary
+*.ico binary
 
 # Trellis: append-only developer journals should merge cleanly across
 # parallel sessions/worktrees — each session only appends a new block, so

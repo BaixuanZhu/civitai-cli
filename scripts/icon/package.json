@@ -1,0 +1,13 @@
+{
+  "name": "civitai-cli-icon",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Dev-only SVG rasterizer for the civ app icon frames; never part of the Go build or release.",
+  "type": "module",
+  "scripts": {
+    "render": "node render.mjs"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "2.6.2"
+  }
+}
