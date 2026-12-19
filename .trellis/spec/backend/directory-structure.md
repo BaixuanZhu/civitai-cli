@@ -28,10 +28,13 @@ civitai-cli/
 ├── install.sh              # one-line POSIX sh installer for macOS/Linux (checksum-verified, ~/.local/bin)
 ├── installer/civitai-cli.nsi   # per-user NSIS setup wizard (no UAC)
 ├── scripts/zipfile/        # deterministic zip packager (main.go + main_test.go)
+├── scripts/rsrc/           # Windows icon + VERSIONINFO packager -> .syso / .ico (stdlib only; Makefile-only caller)
+├── scripts/icon/           # dev-only SVG -> PNG renderer for the app icon (Node; never part of the build)
+├── assets/icon/            # app icon sources (civ.svg, civ-small.svg), committed PNG frames (png/), civ.ico
 ├── scripts/integration-test.sh # live-API smoke (real exe; CI weekly/manual + make integration)
 ├── scripts/test-install-sh.sh  # hermetic install.sh harness (fake civ fixtures; unix CI legs)
 ├── .github/workflows/{ci,release}.yml
-├── .gitattributes          # * text=auto eol=lf; exe/zip binary; journal merge=union
+├── .gitattributes          # * text=auto eol=lf; exe/zip/png/ico binary; journal merge=union
 ├── CHANGELOG.md            # Keep-a-Changelog; "## [x.y.z]" heading is the release awk contract
 ├── README.md               # English user documentation
 ├── skills/civitai-cli/     # external Agent Skills package (SKILL.md + references/);

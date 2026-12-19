@@ -31,6 +31,8 @@ suite before publishing.
 | External network in unit tests | Unit tests use `httptest` + `testdata/` fixtures only; CI's unit-test path never touches the network. |
 | Test-only exported API | Tests shorten retry backoffs by editing private fields in-package (`cli.backoffs`) or replace `cmd` factory seams; no production export exists just for tests. |
 | `Compress-Archive` for release zips | Local-time timestamps break reproducibility; use `scripts/zipfile` (pins entry headers to `SOURCE_DATE_EPOCH`). |
+| A committed or left-behind `*.syso` in the repo root | Go silently links any `.syso` in the main package dir; a stale one carries a stale icon/version. `scripts/rsrc` generates `rsrc_windows_<arch>.syso` right before `go build` and the Makefile removes it right after — also on failure. |
+| `windres` / `goversioninfo` / `akavel/rsrc` for the Windows resources | External tool or Go dependency; `scripts/rsrc` (stdlib only) keeps the zero-dependency contract and writes host-independent bytes. |
 | `setx` for PATH writes | Truncates long PATH values; use `env.Persist` (registry `HKCU\Environment` + `WM_SETTINGCHANGE` broadcast). |
 | Registry-writing tests on a developer machine | Gated by `CIV_TEST_REGISTRY=1`, run ONLY on the isolated CI windows VM. |
 | Hand-concatenated query URLs | Enum values contain spaces -> silent empty responses; always `url.Values.Encode()`. |
@@ -62,8 +64,13 @@ suite before publishing.
   `toolchain go1.27.3`, CI `go-version-file`), `CGO_ENABLED=0 -trimpath
   -buildvcs=false`, deterministic zip (`SOURCE_DATE_EPOCH`). Version injected via
   `-ldflags -X civitai-cli/internal/app.Version=<git describe>`; no version
-  literal hardcoded in source.
-- **LF line endings** (`.gitattributes` `* text=auto eol=lf`); exe/zip `binary`.
+  literal hardcoded in source. The Windows icon/version resource is part of
+  this contract: `scripts/rsrc` derives every byte from committed PNG frames
+  plus `VERSION` (COFF and resource timestamps pinned to 0, entries in a
+  fixed order), so the Linux `verify-repro` rebuild of `civ.exe` still
+  matches. A plain `go build .` (no `make`) yields a working exe without
+  resources — only Makefile builds carry them.
+- **LF line endings** (`.gitattributes` `* text=auto eol=lf`); exe/zip/png/ico `binary`.
 - **CHANGELOG `## [x.y.z]` heading** is the release awk machine contract — do not
   change the format casually.
 

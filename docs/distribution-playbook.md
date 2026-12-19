@@ -48,6 +48,8 @@ Rules:
 |---|---|---|
 | Build/packaging targets | `Makefile` | `build-dist`, `zip`, `zips-unix`, `installer-only`; per-platform output dirs |
 | Deterministic packager | `scripts/zipfile/main.go` | Byte-reproducible zip (all entry metadata pinned to `SOURCE_DATE_EPOCH`) |
+| Resource packager | `scripts/rsrc/main.go` | Windows icon + `VERSIONINFO` → `.syso` / `.ico` from the committed frames in `assets/icon/png/` (fixed bytes; generated before `go build`, removed after) |
+| App icon | `assets/icon/` | SVG sources, rendered PNG frames, `civ.ico` (NSIS); re-render with `make icon` |
 | Unix installer | `install.sh` | POSIX sh one-liner: detect, download, verify (fail closed), install, PATH guidance |
 | Windows installer | `install.ps1` | PowerShell one-liner with the same mirror/checksum semantics |
 | NSIS wizard | `installer/civitai-cli.nsi` | Windows setup exe (per-user, no UAC) |
@@ -129,8 +131,11 @@ Four mechanisms stack; each covers a different threat:
 1. **Reproducible builds.** Pinned toolchain (`go.mod` `go`/`toolchain`
    directives, CI reads `go-version-file`), `CGO_ENABLED=0 -trimpath
    -buildvcs=false`, version injected by ldflags, and `scripts/zipfile`
-   pinning every zip entry field to `SOURCE_DATE_EPOCH`. Same source + same
-   toolchain = byte-identical artifacts on any machine. (`Compress-Archive`
+   pinning every zip entry field to `SOURCE_DATE_EPOCH`. On Windows the
+   icon/version resource object comes from `scripts/rsrc`, which writes only
+   fixed bytes derived from committed frames and the same `VERSION` — no
+   clock, no host paths — so it adds nothing machine-specific. Same source +
+   same toolchain = byte-identical artifacts on any machine. (`Compress-Archive`
    is forbidden: local-time timestamps break this. The NSIS setup exe is the
    one non-reproducible artifact — makensis embeds build metadata — and is
    covered by mechanisms 2–3 instead.)

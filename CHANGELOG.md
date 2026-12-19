@@ -43,6 +43,18 @@ awk extraction — do not change it casually.
   over all eight binary assets (six zips + two Windows setup executables),
   keyless build-provenance attestations for those same eight binaries, and
   `verify-repro` rebuilding and hash-comparing all six zips.
+- Windows app icon and version metadata. `civ.exe` now embeds the civ mark
+  (a `c` around a prompt chevron, 16–256 px) and a `VERSIONINFO` block, so
+  Explorer, Start menu search, the taskbar, and Add/Remove Programs show
+  the real icon and the description
+  `civitai-cli - Civitai CLI (search, inspect, vet models)` instead of the
+  generic console icon and "Run command". The NSIS setup exe and
+  uninstaller carry the same icon. The resource object is generated at
+  build time from committed PNG frames by the standard-library-only
+  `scripts/rsrc` (fixed bytes: zero timestamps, sorted entries), so
+  Windows builds stay byte-reproducible and macOS/Linux binaries are
+  unchanged. Windows caches icons per path: if the old icon lingers after
+  `civ upgrade`, run `ie4uinit.exe -show` or sign out and back in.
 
 ### Changed
 
